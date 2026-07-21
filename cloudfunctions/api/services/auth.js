@@ -9,43 +9,28 @@ async function login({ db, openid }) {
   let user = existing.data[0];
 
   if (!user) {
-    const created = {
-      openid,
-      role: ROLES.USER,
-      accountStatus: 'ACTIVE',
-      profileCompleted: false,
-      realName: '',
-      studentNo: '',
-      dormBuildingId: null,
-      dormRoomId: null,
-      dormSnapshot: {},
-      locks: {},
-      contributionScore: 60,
-      postingQuota: 3,
-      consecutiveInactiveWeeks: 0,
-      publishBlocked: false,
-      acceptBlocked: false,
-      publishBlockedReason: '',
-      acceptBlockedReason: '',
-      publishBlockedAt: null,
-      acceptBlockedAt: null,
-      publishBlockedBy: null,
-      acceptBlockedBy: null,
-      createdAt: db.serverDate(),
-      updatedAt: db.serverDate()
-    };
-    try {
-      const result = await users.add({ data: created });
-      user = { ...created, _id: result._id };
-    } catch (error) {
-      const retried = await users.where({ openid }).limit(1).get();
-      if (!retried.data[0]) throw error;
-      user = retried.data[0];
-    }
+    return ok({ profile: pendingProfile(), needsProfile: true });
+  }
+
+  // Remove legacy active USER records that were created before profile completion.
+  if (user.role === ROLES.USER && user.accountStatus === 'ACTIVE' && !user.profileCompleted) {
+    await users.doc(user._id).remove();
+    return ok({ profile: pendingProfile(), needsProfile: true });
   }
 
   assertActive(user);
   return ok({ profile: toClientUser(user), needsProfile: !user.profileCompleted });
 }
 
-module.exports = { login };
+function pendingProfile() {
+  return toClientUser({
+    _id: null,
+    role: ROLES.USER,
+    accountStatus: 'ACTIVE',
+    profileCompleted: false,
+    dormSnapshot: {},
+    locks: {}
+  });
+}
+
+module.exports = { login, pendingProfile };

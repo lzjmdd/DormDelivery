@@ -1,5 +1,6 @@
 const { assertActive, requireExactRole, ROLES } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
+const { assertStudentNo } = require('../common/users');
 
 const PAGE_SIZE = 20;
 
@@ -82,6 +83,7 @@ async function updateUserProfile({ db, openid, data }) {
   const roomId = String(data?.dormRoomId || '').trim();
   const floorNo = Number(data?.floorNo);
   if (!realName || !studentNo || !destinationBuildingId || !roomId || !Number.isInteger(floorNo)) throw fail('VALIDATION_ERROR', '请完整填写资料');
+  assertStudentNo(studentNo);
   if (target._id === admin._id && destinationBuildingId !== buildingId) throw fail('ADMIN_BUILDING_LOCKED', '管理员不能直接修改自己的宿舍楼，请先由超级管理员取消管理员身份');
   const roomResult = await db.collection('dormRooms').where({ roomId, buildingId: destinationBuildingId, floorNo, enabled: true }).limit(1).get();
   const room = roomResult.data[0];

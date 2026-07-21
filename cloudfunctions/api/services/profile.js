@@ -7,16 +7,19 @@ async function me({ user }) {
   return ok(toClientUser(user));
 }
 
-async function completeProfile({ db, user, data }) {
-  assertActive(user);
-  if (user.role === 'ADMIN' && user.profileCompleted && user.dormBuildingId && user.dormBuildingId !== data.dormBuildingId) {
+async function completeProfile({ db, user, openid, data }) {
+  if (!openid) throw fail('UNAUTHORIZED', '无法获取微信 OpenID');
+  if (user) assertActive(user);
+  if (user?.role === 'ADMIN' && user.profileCompleted && user.dormBuildingId && user.dormBuildingId !== data.dormBuildingId) {
     throw fail('ADMIN_BUILDING_LOCKED', '管理员不能直接修改宿舍楼，请先由超级管理员取消管理员身份');
   }
   assertProfileInput(data);
-  assertUnlocked(user, 'realName', data.realName);
-  assertUnlocked(user, 'studentNo', data.studentNo);
-  assertUnlocked(user, 'dormBuildingId', data.dormBuildingId);
-  assertUnlocked(user, 'dormRoomId', data.dormRoomId);
+  if (user) {
+    assertUnlocked(user, 'realName', data.realName);
+    assertUnlocked(user, 'studentNo', data.studentNo);
+    assertUnlocked(user, 'dormBuildingId', data.dormBuildingId);
+    assertUnlocked(user, 'dormRoomId', data.dormRoomId);
+  }
 
   const [buildingResult, roomResult] = await Promise.all([
     db.collection('dormBuildings').where({ buildingId: data.dormBuildingId }).limit(1).get(),
@@ -48,6 +51,38 @@ async function completeProfile({ db, user, data }) {
     profileCompleted: true,
     updatedAt: db.serverDate()
   };
+
+  if (!user) {
+    const created = {
+      openid,
+      role: 'USER',
+      accountStatus: 'ACTIVE',
+      ...updates,
+      dormSnapshot,
+      locks: {},
+      contributionScore: 60,
+      postingQuota: 3,
+      consecutiveInactiveWeeks: 0,
+      publishBlocked: false,
+      acceptBlocked: false,
+      publishBlockedReason: '',
+      acceptBlockedReason: '',
+      publishBlockedAt: null,
+      acceptBlockedAt: null,
+      publishBlockedBy: null,
+      acceptBlockedBy: null,
+      createdAt: db.serverDate()
+    };
+    try {
+      const result = await db.collection('users').add({ data: created });
+      return ok(toClientUser({ ...created, _id: result._id }));
+    } catch (error) {
+      const existing = await db.collection('users').where({ openid }).limit(1).get();
+      if (!existing.data[0]) throw error;
+      assertActive(existing.data[0]);
+      return ok(toClientUser(existing.data[0]));
+    }
+  }
   await db.collection('users').doc(user._id).update({ data: updates });
   return ok(toClientUser({ ...user, ...updates, dormSnapshot }));
 }

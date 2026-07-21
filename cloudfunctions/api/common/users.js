@@ -33,9 +33,7 @@ function assertProfileInput(data) {
   if (typeof data?.realName !== 'string' || !data.realName.trim()) {
     throw fail('VALIDATION_ERROR', '请填写姓名');
   }
-  if (typeof data.studentNo !== 'string' || !data.studentNo.trim()) {
-    throw fail('VALIDATION_ERROR', '请填写学号');
-  }
+  assertStudentNo(data.studentNo);
   if (typeof data.dormBuildingId !== 'string' || !data.dormBuildingId.trim()) {
     throw fail('VALIDATION_ERROR', '请选择宿舍楼');
   }
@@ -47,6 +45,15 @@ function assertProfileInput(data) {
   }
 }
 
+function assertStudentNo(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw fail('VALIDATION_ERROR', '请输入学号');
+  }
+  if (!/^\d{8}$/.test(value.trim())) {
+    throw fail('VALIDATION_ERROR', '学号为8位数字，请重新输入');
+  }
+}
+
 function assertUnlocked(user, field, value) {
   const identityFields = ['realName', 'studentNo', 'dormBuildingId', 'dormRoomId'];
   const identityLocked = identityFields.some((key) => user.locks?.[key] === true);
@@ -55,4 +62,4 @@ function assertUnlocked(user, field, value) {
   }
 }
 
-module.exports = { toClientUser, assertProfileInput, assertUnlocked };
+module.exports = { toClientUser, assertProfileInput, assertStudentNo, assertUnlocked };

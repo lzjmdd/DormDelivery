@@ -15,7 +15,7 @@
         <view class="field-label">姓名</view>
         <input class="input" v-model="form.realName" />
         <view class="field-label">学号</view>
-        <input class="input" v-model="form.studentNo" />
+        <input class="input" v-model="form.studentNo" type="number" maxlength="8" placeholder="请输入学号" />
         <view class="field-label">宿舍楼</view>
         <picker :range="buildings" range-key="buildingName" :value="buildingIndex" @change="changeBuilding">
           <view class="picker">{{ selectedBuildingName || '请选择宿舍楼' }}</view>
@@ -128,6 +128,8 @@ function changeIdentityLock(event) {
 
 async function saveProfile() {
   if (saving.value) return;
+  form.value.studentNo = String(form.value.studentNo || '').trim();
+  if (!/^\d{8}$/.test(form.value.studentNo)) return uni.showToast({ title: '学号为8位数字，请重新输入', icon: 'none' });
   if (!form.value.dormBuildingId) return uni.showToast({ title: '请选择宿舍楼', icon: 'none' });
   if (!form.value.floorNo) return uni.showToast({ title: '请选择楼层', icon: 'none' });
   if (!form.value.dormRoomId) return uni.showToast({ title: '请选择门牌号', icon: 'none' });

@@ -4,7 +4,7 @@
     <view class="subtitle">姓名、学号和宿舍信息将用于同楼互助与身份核验</view>
     <view class="card">
       <view class="field-label">学号</view>
-      <input class="input" v-model="form.studentNo" placeholder="请输入学号" />
+      <input class="input" v-model="form.studentNo" type="number" maxlength="8" placeholder="请输入学号" />
       <view class="field-label">姓名</view>
       <input class="input" v-model="form.realName" placeholder="请输入姓名" />
 
@@ -140,7 +140,8 @@ async function register() {
   if (saving.value) return;
   form.studentNo = form.studentNo.trim();
   form.realName = form.realName.trim();
-  if (!form.studentNo) return uni.showToast({ title: '请填写学号', icon: 'none' });
+  if (!form.studentNo) return uni.showToast({ title: '请输入学号', icon: 'none' });
+  if (!/^\d{8}$/.test(form.studentNo)) return uni.showToast({ title: '学号为8位数字，请重新输入', icon: 'none' });
   if (!form.realName) return uni.showToast({ title: '请填写姓名', icon: 'none' });
   if (!form.dormBuildingId) return uni.showToast({ title: '请选择宿舍楼', icon: 'none' });
   if (!hasSelectedFloor.value) return uni.showToast({ title: '请选择楼层', icon: 'none' });

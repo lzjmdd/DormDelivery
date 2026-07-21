@@ -5,7 +5,7 @@
       <view class="field-label">姓名</view>
       <view @click="notifyLocked('realName')"><input class="input" v-model="form.realName" :disabled="isLocked('realName')" placeholder="请输入姓名" /></view>
       <view class="field-label">学号</view>
-      <view @click="notifyLocked('studentNo')"><input class="input" v-model="form.studentNo" :disabled="isLocked('studentNo')" placeholder="请输入学号" /></view>
+      <view @click="notifyLocked('studentNo')"><input class="input" v-model="form.studentNo" type="number" maxlength="8" :disabled="isLocked('studentNo')" placeholder="请输入学号" /></view>
 
       <view class="field-label">宿舍楼</view>
       <view @click="promptBuildingPicker">
@@ -154,6 +154,8 @@ function notifyLocked() { if (identityLocked.value) uni.showToast({ title: '已�
 
 async function save() {
   if (identityLocked.value) return notifyLocked();
+  form.studentNo = String(form.studentNo || '').trim();
+  if (!/^\d{8}$/.test(form.studentNo)) return uni.showToast({ title: '学号为8位数字，请重新输入', icon: 'none' });
   try {
     await api.updateMe(form);
     uni.navigateBack();

@@ -40,9 +40,12 @@ const adminProfile = fs.readFileSync(path.join(root, 'src/pages-admin/profile/in
 assert.ok(!adminProfile.includes('接单率统计'), 'ADMIN 管理中心不应显示接单率统计');
 
 const registerPage = fs.readFileSync(path.join(root, 'src/pages/register/index.vue'), 'utf8');
-for (const requiredMessage of ['请填写学号', '请填写姓名', '请选择宿舍楼', '请选择楼层', '请选择门牌号']) {
+for (const requiredMessage of ['请输入学号', '请填写姓名', '请选择宿舍楼', '请选择楼层', '请选择门牌号']) {
   assert.ok(registerPage.includes(requiredMessage), `注册页缺少必填提示: ${requiredMessage}`);
 }
+assert.ok(registerPage.includes('placeholder="请输入学号"'), '注册页学号输入框应显示简短占位提示');
+assert.ok(registerPage.includes('学号为8位数字，请重新输入'), '注册页应在格式错误时提示学号规则');
+assert.ok(registerPage.includes('maxlength="8"'), '注册页学号输入框应限制为8位');
 for (const removedPhoneLabel of ['手机号', '联系电话']) {
   assert.ok(!registerPage.includes(removedPhoneLabel), `注册页不应包含: ${removedPhoneLabel}`);
 }
