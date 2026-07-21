@@ -137,6 +137,14 @@ function promptRoomPicker() {
 }
 
 async function register() {
+  if (saving.value) return;
+  form.studentNo = form.studentNo.trim();
+  form.realName = form.realName.trim();
+  if (!form.studentNo) return uni.showToast({ title: '请填写学号', icon: 'none' });
+  if (!form.realName) return uni.showToast({ title: '请填写姓名', icon: 'none' });
+  if (!form.dormBuildingId) return uni.showToast({ title: '请选择宿舍楼', icon: 'none' });
+  if (!hasSelectedFloor.value) return uni.showToast({ title: '请选择楼层', icon: 'none' });
+  if (!form.dormRoomId) return uni.showToast({ title: '请选择门牌号', icon: 'none' });
   saving.value = true;
   try {
     const profile = await api.completeProfile(form);

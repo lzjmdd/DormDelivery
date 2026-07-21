@@ -39,6 +39,14 @@ assert.ok(!request.includes("'admin.acceptanceStats'"), 'ADMIN 请求层不应�
 const adminProfile = fs.readFileSync(path.join(root, 'src/pages-admin/profile/index.vue'), 'utf8');
 assert.ok(!adminProfile.includes('接单率统计'), 'ADMIN 管理中心不应显示接单率统计');
 
+const registerPage = fs.readFileSync(path.join(root, 'src/pages/register/index.vue'), 'utf8');
+for (const requiredMessage of ['请填写学号', '请填写姓名', '请选择宿舍楼', '请选择楼层', '请选择门牌号']) {
+  assert.ok(registerPage.includes(requiredMessage), `注册页缺少必填提示: ${requiredMessage}`);
+}
+for (const removedPhoneLabel of ['手机号', '联系电话']) {
+  assert.ok(!registerPage.includes(removedPhoneLabel), `注册页不应包含: ${removedPhoneLabel}`);
+}
+
 const auditLogs = fs.readFileSync(path.join(root, 'src/pages-super/audit-logs/index.vue'), 'utf8');
 for (const hiddenLabel of ['操作结果：', '修改前：', '修改后：', '操作人：']) {
   assert.ok(!auditLogs.includes(hiddenLabel), `超级管理员操作记录不应显示: ${hiddenLabel}`);

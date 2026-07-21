@@ -30,11 +30,20 @@ function toClientUser(user) {
 }
 
 function assertProfileInput(data) {
-  const required = ['realName', 'studentNo', 'dormBuildingId', 'floorNo', 'dormRoomId'];
-  for (const key of required) {
-    if (data[key] === undefined || data[key] === null || data[key] === '') {
-      throw fail('VALIDATION_ERROR', '请完整填写姓名、学号和宿舍信息');
-    }
+  if (typeof data?.realName !== 'string' || !data.realName.trim()) {
+    throw fail('VALIDATION_ERROR', '请填写姓名');
+  }
+  if (typeof data.studentNo !== 'string' || !data.studentNo.trim()) {
+    throw fail('VALIDATION_ERROR', '请填写学号');
+  }
+  if (typeof data.dormBuildingId !== 'string' || !data.dormBuildingId.trim()) {
+    throw fail('VALIDATION_ERROR', '请选择宿舍楼');
+  }
+  if (!Number.isInteger(Number(data.floorNo)) || Number(data.floorNo) <= 0) {
+    throw fail('VALIDATION_ERROR', '请选择楼层');
+  }
+  if (typeof data.dormRoomId !== 'string' || !data.dormRoomId.trim()) {
+    throw fail('VALIDATION_ERROR', '请选择门牌号');
   }
 }
 
