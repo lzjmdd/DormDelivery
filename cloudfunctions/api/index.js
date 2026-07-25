@@ -9,6 +9,7 @@ const admin = require('./services/admin');
 const maintenance = require('./services/maintenance');
 const weeklyMaintenance = require('./services/weeklyMaintenance');
 const superAdmin = require('./services/superAdmin');
+const orderChat = require('./services/orderChat');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -47,6 +48,8 @@ exports.main = async (event = {}) => {
     if (event.action === 'order.myReceived') return await orders.mine({ ...context, type: 'RECEIVED' });
     if (event.action === 'order.expireEligibleBatch') return await orders.expireEligibleBatchAction(context);
     if (event.action === 'order.auditNumberUniqueness') return await orders.auditOrderNumbersAction(context);
+    if (event.action === 'chat.list') return await orderChat.list(context);
+    if (event.action === 'chat.send') return await orderChat.send(context);
     if (event.action === 'complaint.submit') return await complaints.submit(context);
     if (event.action === 'complaint.review') return await complaints.review(context);
     if (event.action === 'complaint.mine') return await complaints.mine(context);
@@ -54,6 +57,7 @@ exports.main = async (event = {}) => {
     if (event.action === 'complaint.adminList') return await complaints.adminList(context);
     if (event.action === 'complaint.adminDetail') return await complaints.adminDetail(context);
     if (event.action === 'contribution.mine') return await complaints.recordList(context);
+    if (event.action === 'contribution.markRead') return await complaints.markRecordsRead(context);
     if (event.action === 'reward.settleOrder') return await complaints.settleOrder(context);
     if (event.action === 'reward.settleEligibleBatch') return await complaints.settleEligibleBatchAction(context);
     if (event.action === 'admin.userList') return await admin.userList(context);
@@ -74,6 +78,7 @@ exports.main = async (event = {}) => {
     if (event.action === 'announcement.adminList') return await superAdmin.announcementAdminList(context);
     if (event.action === 'announcement.list') return await superAdmin.announcementPublicList(context);
     if (event.action === 'announcement.detail') return await superAdmin.announcementDetail(context);
+    if (event.action === 'announcement.unreadSummary') return await superAdmin.announcementUnreadSummary(context);
     if (event.action === 'super.operationLogs') return await superAdmin.operationLogs(context);
     if (event.action === 'super.acceptanceStats') return await superAdmin.acceptanceStats(context);
     if (event.action === 'weeklyQuota.mine') return await weeklyMaintenance.recordList(context);

@@ -4,6 +4,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 20;
 const { assertActive } = require('../common/permissions');
 const { ok } = require('../common/response');
+const { contributionUnreadFields } = require('../common/contributionNotifications');
 
 function shanghaiMonday(reference = new Date()) {
   const shifted = new Date(reference.getTime() + 8 * 60 * 60 * 1000);
@@ -91,6 +92,7 @@ async function settleUser(db, userId, options = {}) {
     const result = computeWeeklySettlement({ user, rules, ...counts, now, periodStart, periodEnd, weekKey });
     await tx.collection('users').doc(userId).update({ data: {
       contributionScore: result.scoreAfter,
+      ...contributionUnreadFields(result.scoreBefore, result.scoreAfter, now),
       postingQuota: result.newPostingQuota,
       consecutiveInactiveWeeks: result.consecutiveInactiveWeeksAfter,
       updatedAt: now

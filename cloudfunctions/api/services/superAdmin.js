@@ -1,9 +1,12 @@
 const { ROLES, assertActive, requireExactRole } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
+const { announcementReadIds, isAnnouncementUnread, addAnnouncementReadId } = require('../common/announcementNotifications');
 const { loadRules, normalizeRules } = require('./businessRules');
 const { periodStartFor, calculateAcceptanceStats } = require('./admin');
+const { compareByStudentNo } = require('../common/users');
 
 const PAGE_SIZE = 20;
+const ACCOUNT_PAGE_SIZE = 50;
 
 async function userByOpenid(db, openid) {
   const result = await db.collection('users').where({ openid }).limit(1).get();
@@ -15,7 +18,7 @@ async function superUser(db, openid) {
 }
 
 function publicAccount(user) {
-  return { id: user._id, realName: user.realName || '', studentNo: user.studentNo || '', phone: user.phone || user.phoneNumber || '', role: user.role,
+  return { id: user._id, realName: user.realName || '', studentNo: user.studentNo || '', role: user.role,
     accountStatus: user.accountStatus, profileCompleted: Boolean(user.profileCompleted), dormBuildingId: user.dormBuildingId || user.dormSnapshot?.buildingId || null,
     dormBuildingName: user.dormSnapshot?.buildingName || '', floorNo: user.dormSnapshot?.floorNo || null, roomNo: user.dormSnapshot?.roomNo || '',
     contributionScore: user.contributionScore ?? 60, postingQuota: user.postingQuota ?? 0, createdAt: user.createdAt };
@@ -62,20 +65,26 @@ async function accountList({ db, openid, data }) {
   const keyword = String(data?.keyword || '').trim().toLowerCase();
   const role = [ROLES.USER, ROLES.ADMIN].includes(data?.role) ? data.role : null;
   const status = ['ACTIVE', 'DISABLED'].includes(data?.accountStatus) ? data.accountStatus : null;
+  const buildingId = String(data?.buildingId || '').trim();
   const appointable = data?.appointable === true;
+  const roleManageable = data?.roleManageable === true;
   const all = [];
   for (let offset = 0; offset < 2000; offset += 100) {
-    const batch = await db.collection('users').orderBy('createdAt', 'desc').skip(offset).limit(100).get();
+    const batch = await db.collection('users').skip(offset).limit(100).get();
     all.push(...batch.data.filter((item) => item.role !== ROLES.SUPER_ADMIN));
     if (batch.data.length < 100) break;
   }
   const filtered = all.filter((item) => (!role || item.role === role) && (!status || item.accountStatus === status)
+    && (!buildingId || (item.dormBuildingId || item.dormSnapshot?.buildingId) === buildingId)
     && (!appointable || (item.role === ROLES.USER && item.accountStatus === 'ACTIVE' && item.profileCompleted
       && Boolean(item.dormBuildingId || item.dormSnapshot?.buildingId)))
+    && (!roleManageable || item.role === ROLES.ADMIN || (item.role === ROLES.USER && item.accountStatus === 'ACTIVE'
+      && item.profileCompleted && Boolean(item.dormBuildingId || item.dormSnapshot?.buildingId)))
     && (!keyword || String(item.realName || '').toLowerCase().includes(keyword)
-      || String(item.studentNo || '').toLowerCase().includes(keyword)
-      || String(item.phone || item.phoneNumber || '').toLowerCase().includes(keyword)));
-  return ok({ items: filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(publicAccount), page, hasMore: filtered.length > (page + 1) * PAGE_SIZE });
+      || String(item.studentNo || '').toLowerCase().includes(keyword)));
+  filtered.sort(compareByStudentNo);
+  return ok({ items: filtered.slice(page * ACCOUNT_PAGE_SIZE, (page + 1) * ACCOUNT_PAGE_SIZE).map(publicAccount), page,
+    hasMore: filtered.length > (page + 1) * ACCOUNT_PAGE_SIZE });
 }
 
 async function setAccountStatus({ db, openid, data }) {
@@ -130,18 +139,10 @@ function cleanAnnouncement(data) {
 
 async function announcementSave({ db, openid, data }) {
   const operator = await superUser(db, openid);
+  const announcementId = String(data?.announcementId || '').trim();
+  if (announcementId) throw fail('ANNOUNCEMENT_IMMUTABLE', '已发布公告不能修改');
   const payload = cleanAnnouncement(data);
   const now = new Date();
-  const announcementId = String(data?.announcementId || '').trim();
-  if (announcementId) {
-    const before = (await db.collection('announcements').doc(announcementId).get()).data;
-    if (!before) throw fail('NOT_FOUND', '公告不存在');
-    const updates = { ...payload, status: 'PUBLISHED', publishedAt: before.publishedAt || now, updatedAt: now, updatedBy: operator._id };
-    await db.collection('announcements').doc(announcementId).update({ data: updates });
-    await log(db, operator, 'ANNOUNCEMENT_UPDATE', 'ANNOUNCEMENT', announcementId, before, updates, payload.relatedRuleVersion);
-    if (before.status !== 'PUBLISHED') await log(db, operator, 'ANNOUNCEMENT_PUBLISH', 'ANNOUNCEMENT', announcementId, { status: before.status }, { status: 'PUBLISHED' }, payload.relatedRuleVersion);
-    return ok({ announcementId });
-  }
   const added = await db.collection('announcements').add({ data: { ...payload, status: 'PUBLISHED', publishedAt: now,
     createdAt: now, updatedAt: now, createdBy: operator._id, updatedBy: operator._id } });
   await log(db, operator, 'ANNOUNCEMENT_CREATE', 'ANNOUNCEMENT', added._id, null, payload, payload.relatedRuleVersion);
@@ -168,19 +169,56 @@ async function announcementAdminList({ db, openid, data }) {
 }
 
 async function announcementPublicList({ db, openid, data }) {
-  assertActive(await userByOpenid(db, openid));
+  const current = assertActive(await userByOpenid(db, openid));
   const page = Math.max(0, Number(data?.page || 0));
   const result = await db.collection('announcements').where({ status: 'PUBLISHED' }).orderBy('publishedAt', 'desc').skip(page * PAGE_SIZE).limit(PAGE_SIZE).get();
-  return ok({ items: result.data.map((item) => ({ id: item._id, title: item.title, content: item.content, announcementType: item.announcementType,
-    relatedRuleVersion: item.relatedRuleVersion || null, relatedRuleType: item.relatedRuleType || null, publishedAt: item.publishedAt })), page, hasMore: result.data.length === PAGE_SIZE });
+  return ok({ items: result.data.map((item) => ({ _id: item._id, id: item._id, title: item.title, content: item.content, announcementType: item.announcementType,
+    relatedRuleVersion: item.relatedRuleVersion || null, relatedRuleType: item.relatedRuleType || null, publishedAt: item.publishedAt,
+    unread: current.role !== ROLES.SUPER_ADMIN && isAnnouncementUnread(current, item._id) })), page, hasMore: result.data.length === PAGE_SIZE });
 }
 
 async function announcementDetail({ db, openid, data }) {
   const current = assertActive(await userByOpenid(db, openid));
-  const item = (await db.collection('announcements').doc(String(data?.announcementId || '')).get()).data;
+  const announcementId = String(data?.announcementId || '').trim();
+  if (!announcementId) throw fail('VALIDATION_ERROR', '公告信息无效');
+  const item = (await db.collection('announcements').doc(announcementId).get()).data;
   if (!item || (item.status !== 'PUBLISHED' && current.role !== ROLES.SUPER_ADMIN)) throw fail('NOT_FOUND', '公告不存在');
-  return ok({ id: item._id, title: item.title, content: item.content, status: item.status, announcementType: item.announcementType,
+  if (current.role !== ROLES.SUPER_ADMIN && isAnnouncementUnread(current, announcementId)) {
+    try {
+      await db.runTransaction(async (tx) => {
+        const freshUser = (await tx.collection('users').doc(current._id).get()).data;
+        if (!freshUser) return;
+        await tx.collection('users').doc(current._id).update({ data: {
+          announcementReadIds: addAnnouncementReadId(freshUser, announcementId),
+          updatedAt: new Date()
+        } });
+      });
+    } catch (error) {
+      console.error('announcement read transaction failed', { announcementId, userId: current._id, error });
+      try {
+        await db.collection('users').doc(current._id).update({ data: {
+          announcementReadIds: addAnnouncementReadId(current, announcementId),
+          updatedAt: new Date()
+        } });
+      } catch (fallbackError) {
+        console.error('announcement read fallback failed', { announcementId, userId: current._id, error: fallbackError });
+      }
+    }
+  }
+  return ok({ id: announcementId, title: item.title, content: item.content, status: item.status, announcementType: item.announcementType,
     relatedRuleVersion: item.relatedRuleVersion || null, relatedRuleType: item.relatedRuleType || null, publishedAt: item.publishedAt });
+}
+
+async function announcementUnreadSummary({ db, openid }) {
+  const current = assertActive(await userByOpenid(db, openid));
+  if (current.role === ROLES.SUPER_ADMIN) return ok({ hasUnread: false });
+  const readIds = new Set(announcementReadIds(current));
+  for (let offset = 0; ; offset += 100) {
+    const result = await db.collection('announcements').where({ status: 'PUBLISHED' })
+      .orderBy('publishedAt', 'desc').skip(offset).limit(100).get();
+    if (result.data.some((item) => !readIds.has(item._id))) return ok({ hasUnread: true });
+    if (result.data.length < 100) return ok({ hasUnread: false });
+  }
 }
 
 async function operationLogs({ db, openid, data }) {
@@ -220,4 +258,4 @@ async function acceptanceStats({ db, openid, data }) {
 }
 
 module.exports = { ruleGet, ruleUpdate, accountList, setAccountStatus, setAdminRole, announcementSave, announcementOffline,
-  announcementAdminList, announcementPublicList, announcementDetail, operationLogs, acceptanceStats };
+  announcementAdminList, announcementPublicList, announcementDetail, announcementUnreadSummary, operationLogs, acceptanceStats };

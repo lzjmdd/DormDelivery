@@ -1,5 +1,6 @@
 const { ROLES, assertActive, requireExactRole, requireUserRole } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
+const { contributionUnreadFields, markContributionRecordsRead } = require('../common/contributionNotifications');
 const { effectiveComplaintDeadline, settleReward, settleEligibleRewardsBatch } = require('./maintenance');
 
 const LEGACY_REWARD = 8;
@@ -82,7 +83,11 @@ async function review({ db, openid, data }) {
     const status = upheld ? 'UPHELD' : 'DISMISSED';
     const reviewRemark = String(data.reviewRemark || '').trim();
     if (delta !== 0) {
-      await tx.collection('users').doc(receiver._id).update({ data: { contributionScore: afterValue, updatedAt: now } });
+      await tx.collection('users').doc(receiver._id).update({ data: {
+        contributionScore: afterValue,
+        ...contributionUnreadFields(beforeValue, afterValue, now),
+        updatedAt: now
+      } });
       await tx.collection('contributionRecords').add({ data: { idempotencyKey: `${upheld ? 'COMPLAINT_PENALTY' : 'ORDER_REWARD'}:${order._id}`,
         userId: receiver._id, changeType: upheld ? 'COMPLAINT_PENALTY' : 'ORDER_REWARD', changeAmount: afterValue - beforeValue,
         beforeValue, afterValue, relatedOrderId: order._id, relatedComplaintId: complaint._id,
@@ -123,14 +128,31 @@ async function mine({ db, openid, data }) {
     status: item.status, createdAt: item.createdAt, reviewedAt: item.reviewedAt,
     respondentName: item.orderSnapshot?.receiverSnapshot?.displayName || '' })), page, hasMore: result.data.length === 20 });
 }
+
+async function complaintBatches(db, condition, max = 500) {
+  const items = [];
+  for (let offset = 0; offset < max; offset += 100) {
+    const result = await db.collection('complaints').where(condition).orderBy('createdAt', 'desc').skip(offset).limit(100).get();
+    items.push(...result.data);
+    if (result.data.length < 100) break;
+  }
+  return items;
+}
+
 async function adminList({ db, openid, data }) {
-  const { buildingId } = await adminScope(db, openid); const status = data.status || 'PENDING';
+  const { admin, buildingId } = await adminScope(db, openid); const status = data.status || 'PENDING';
   const page = Math.max(0, Number(data.page || 0)); const size = 20;
-  const scoped = await db.collection('complaints').where({ status, orderBuildingId: buildingId }).orderBy('createdAt', 'desc').limit((page + 1) * size + 1).get();
-  const legacy = await db.collection('complaints').where({ status }).orderBy('createdAt', 'desc').limit(100).get();
-  const merged = new Map(scoped.data.map((item) => [item._id, item]));
-  for (const item of legacy.data) {
+  const reviewed = ['UPHELD', 'DISMISSED'].includes(status);
+  const [scoped, legacy] = await Promise.all([
+    complaintBatches(db, { status, orderBuildingId: buildingId }),
+    complaintBatches(db, { status })
+  ]);
+  const merged = new Map(scoped
+    .filter((item) => !reviewed || item.reviewerId === admin._id)
+    .map((item) => [item._id, item]));
+  for (const item of legacy) {
     if (item.orderBuildingId || merged.has(item._id)) continue;
+    if (reviewed && item.reviewerId !== admin._id) continue;
     const order = (await db.collection('orders').doc(item.orderId).get()).data;
     if (order?.buildingId === buildingId) merged.set(item._id, item);
   }
@@ -145,10 +167,13 @@ async function detail({ db, openid, data }) {
   return ok({ ...complaint, orderNo: order?.orderNo || complaint.orderSnapshot?.orderNo || '' });
 }
 async function adminDetail({ db, openid, data }) {
-  const { buildingId } = await adminScope(db, openid); const complaint = (await db.collection('complaints').doc(complaintId(data)).get()).data;
+  const { admin, buildingId } = await adminScope(db, openid); const complaint = (await db.collection('complaints').doc(complaintId(data)).get()).data;
   if (!complaint) throw fail('COMPLAINT_NOT_FOUND', '投诉不存在');
   const order = (await db.collection('orders').doc(complaint.orderId).get()).data;
   if (!order || order.buildingId !== buildingId) throw fail('FORBIDDEN_BUILDING_SCOPE', '无权处理其他宿舍楼的业务');
+  if (complaint.status !== 'PENDING' && complaint.reviewerId !== admin._id) {
+    throw fail('FORBIDDEN', '只能查看本人审核的投诉');
+  }
   return ok({ ...complaint, order: { id: order._id, orderNo: order.orderNo || '', itemName: order.itemName || '', status: order.status,
     completedAt: order.completedAt || null, publisherSnapshot: order.publisherSnapshot || {}, receiverSnapshot: order.receiverSnapshot || {} } });
 }
@@ -157,7 +182,14 @@ async function recordList({ db, openid, data }) {
   const result = await db.collection('contributionRecords').where({ userId: current._id }).orderBy('createdAt', 'desc').limit(20).skip(page * 20).get();
   const orderIds = [...new Set(result.data.map((item) => item.relatedOrderId).filter(Boolean))]; const names = new Map();
   await Promise.all(orderIds.map(async (id) => { try { const order = (await db.collection('orders').doc(id).get()).data; if (order?._id) names.set(id, order.itemName || ''); } catch (_) {} }));
+  if (page === 0) await markContributionRecordsRead(db, current._id);
   return ok({ items: result.data.map((item) => ({ ...item, relatedOrderItemName: names.get(item.relatedOrderId) || '' })), page, hasMore: result.data.length === 20 });
 }
 
-module.exports = { submit, review, settle, settleOrder, settleEligibleBatch, settleEligibleBatchAction, mine, detail, adminList, adminDetail, recordList };
+async function markRecordsRead({ db, openid }) {
+  const current = assertActive(await user(db, openid));
+  await markContributionRecordsRead(db, current._id);
+  return ok({ read: true });
+}
+
+module.exports = { submit, review, settle, settleOrder, settleEligibleBatch, settleEligibleBatchAction, mine, detail, adminList, adminDetail, recordList, markRecordsRead };

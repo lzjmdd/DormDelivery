@@ -92,7 +92,7 @@ function isUserRecord(item) {
 function openOrder(item) {
   const orderId = String(item.orderId || item.targetId || '').trim();
   if (!orderId) return uni.showToast({ title: '订单信息无效', icon: 'none' });
-  uni.navigateTo({ url: `/pages/order-detail/index?id=${encodeURIComponent(orderId)}&viewOnly=1` });
+  uni.navigateTo({ url: `/pages/order-detail-v2/index?id=${encodeURIComponent(orderId)}&viewOnly=1` });
 }
 
 function openUser(item) {

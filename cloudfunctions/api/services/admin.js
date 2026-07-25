@@ -1,8 +1,10 @@
 const { assertActive, requireExactRole, ROLES } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
-const { assertStudentNo } = require('../common/users');
+const { assertStudentNo, compareByStudentNo } = require('../common/users');
+const { syncUserBusinessSnapshots } = require('../common/orderSnapshots');
 
 const PAGE_SIZE = 20;
+const USER_PAGE_SIZE = 50;
 
 async function currentAdmin(db, openid) {
   const result = await db.collection('users').where({ openid }).limit(1).get();
@@ -65,8 +67,9 @@ async function userList({ db, openid, data }) {
       && (floorNo === null || Number(dorm.floorNo) === floorNo)
       && (!profileStatus || (user.profileStatus || 'APPROVED') === profileStatus);
   });
-  const items = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(clientUser);
-  return ok({ items, page, hasMore: filtered.length > (page + 1) * PAGE_SIZE });
+  filtered.sort(compareByStudentNo);
+  const items = filtered.slice(page * USER_PAGE_SIZE, (page + 1) * USER_PAGE_SIZE).map(clientUser);
+  return ok({ items, page, hasMore: filtered.length > (page + 1) * USER_PAGE_SIZE });
 }
 
 async function userDetail({ db, openid, data }) {
@@ -97,6 +100,7 @@ async function updateUserProfile({ db, openid, data }) {
     dormRoomId: room.roomId, dormSnapshot: db.command.set(dormSnapshot), profileCompleted: true,
     locks: db.command.set(locks), updatedAt: new Date() };
   await db.collection('users').doc(target._id).update({ data: updates });
+  await syncUserBusinessSnapshots(db, { ...target, ...updates, dormSnapshot }, dormSnapshot);
   await writeLog(db, admin, buildingId, 'USER', target._id, 'ADMIN_UPDATE_USER_PROFILE', clientUser(target), { realName, studentNo, dormSnapshot, locks }, '');
   return ok(clientUser({ ...target, ...updates, locks, dormSnapshot }));
 }
@@ -241,8 +245,10 @@ async function orderList({ db, openid, data }) {
   }
   const pageItems = available.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   return ok({ items: pageItems.map((order) => ({ id: order._id, orderNo: order.orderNo || '', itemName: order.itemName || '', status: order.withdrawn ? 'EXPIRED' : order.status,
+    orderType: order.orderType === 'OTHER' ? 'OTHER' : 'DORM_PICKUP',
     buildingId: order.buildingId, floorNo: order.floorNo, roomNo: order.publisherSnapshot?.roomNo || '', pickupAddress: order.pickupAddress || '', remark: order.remark || '',
     imageFileIds: Array.isArray(order.imageFileIds) ? order.imageFileIds : [],
+    attachmentFiles: Array.isArray(order.attachmentFiles) ? order.attachmentFiles : [],
     timeLimitMinutes: order.timeLimitMinutes || 10, createdAt: order.createdAt,
     overdue: Boolean(order.overdue), publisherName: order.publisherSnapshot?.displayName || '', receiverName: order.receiverSnapshot?.displayName || '' })),
     page, hasMore: available.length > (page + 1) * PAGE_SIZE });
@@ -258,7 +264,10 @@ async function orderDetail({ db, openid, data }) {
   if (order.status === 'DELIVERING') return fail('ORDER_DELIVERING', '订单正在配送中');
   if (order.status === 'COMPLETED') return fail('ORDER_COMPLETED', '订单已完成');
   if (order.status !== 'WAITING') return fail('ORDER_UNAVAILABLE', '订单当前不可下架');
-  return ok({ id: order._id, orderNo: order.orderNo || '', itemName: order.itemName || '', remark: order.remark || '', imageFileIds: order.imageFileIds || [],
+  return ok({ id: order._id, orderNo: order.orderNo || '', orderType: order.orderType === 'OTHER' ? 'OTHER' : 'DORM_PICKUP',
+    itemName: order.itemName || '', remark: order.remark || '', imageFileIds: order.imageFileIds || [],
+    attachmentFiles: Array.isArray(order.attachmentFiles) ? order.attachmentFiles : [],
+    timeLimitMinutes: order.timeLimitMinutes || 10,
     status: order.withdrawn ? 'EXPIRED' : order.status, pickupAddress: order.pickupAddress || '', createdAt: order.createdAt, acceptedAt: order.acceptedAt || null,
     completedAt: order.completedAt || null, deliveryDeadline: order.deliveryDeadline || null, overdue: Boolean(order.overdue),
     complaintStatus: order.complaintStatus || 'NONE', rewardStatus: order.rewardStatus || 'NONE', rewardAmount: order.rewardAmount ?? null,

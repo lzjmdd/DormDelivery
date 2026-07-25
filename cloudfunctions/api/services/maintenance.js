@@ -2,6 +2,7 @@ const LEGACY_REWARD_AMOUNT = 8;
 const COMPLAINT_WINDOW_MS = 6 * 60 * 60 * 1000;
 const WAITING_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_BATCH_SIZE = 20;
+const { contributionUnreadFields } = require('../common/contributionNotifications');
 
 function validDate(value) {
   if (!value) return null;
@@ -65,7 +66,11 @@ async function settleRewardInTransaction(tx, orderId) {
   const rewardAmount = Number(order.rewardAmount ?? LEGACY_REWARD_AMOUNT);
   const afterValue = Math.min(100, beforeValue + rewardAmount);
 
-  await tx.collection('users').doc(receiver._id).update({ data: { contributionScore: afterValue, updatedAt: now } });
+  await tx.collection('users').doc(receiver._id).update({ data: {
+    contributionScore: afterValue,
+    ...contributionUnreadFields(beforeValue, afterValue, now),
+    updatedAt: now
+  } });
   await tx.collection('contributionRecords').add({ data: {
     idempotencyKey,
     userId: receiver._id,

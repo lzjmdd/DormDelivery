@@ -1,10 +1,28 @@
 const { assertActive } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
 const { toClientUser, assertProfileInput, assertUnlocked } = require('../common/users');
+const { syncUserBusinessSnapshots } = require('../common/orderSnapshots');
+const { actualUnreadPublishedOrderCount } = require('../common/orderNotifications');
+const { actualUnreadChatCounts } = require('../common/chatNotifications');
 
-async function me({ user }) {
+async function me({ db, user }) {
   assertActive(user);
-  return ok(toClientUser(user));
+  const actualUnreadCount = await actualUnreadPublishedOrderCount(db, user._id);
+  const chatCounts = await actualUnreadChatCounts(db, user._id);
+  if (actualUnreadCount !== Math.max(0, Number(user.unreadPublishedOrderCount || 0))) {
+    await db.collection('users').doc(user._id).update({
+      data: {
+        unreadPublishedOrderCount: actualUnreadCount,
+        updatedAt: new Date()
+      }
+    });
+  }
+  return ok(toClientUser({
+    ...user,
+    unreadPublishedOrderCount: actualUnreadCount,
+    unreadPublishedChatCount: chatCounts.published,
+    unreadReceivedChatCount: chatCounts.received
+  }));
 }
 
 async function completeProfile({ db, user, openid, data }) {
@@ -62,6 +80,11 @@ async function completeProfile({ db, user, openid, data }) {
       locks: {},
       contributionScore: 60,
       postingQuota: 3,
+      unreadPublishedOrderCount: 0,
+      contributionRecordsUnread: false,
+      contributionRecordsUnreadAt: null,
+      contributionRecordsReadAt: null,
+      announcementReadIds: [],
       consecutiveInactiveWeeks: 0,
       publishBlocked: false,
       acceptBlocked: false,
@@ -84,6 +107,7 @@ async function completeProfile({ db, user, openid, data }) {
     }
   }
   await db.collection('users').doc(user._id).update({ data: updates });
+  await syncUserBusinessSnapshots(db, { ...user, ...updates, dormSnapshot }, dormSnapshot);
   return ok(toClientUser({ ...user, ...updates, dormSnapshot }));
 }
 

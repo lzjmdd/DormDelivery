@@ -37,7 +37,8 @@
       <view v-else-if="!identityLocked && roomLoadError" class="field-hint error">门牌号加载失败 <text class="retry" @click="loadRooms(form.dormBuildingId, form.floorNo)">重试</text></view>
       <view v-else-if="!identityLocked && roomPickerOptions.length === 0" class="field-hint">当前楼层暂无可选门牌号</view>
 
-      <button class="btn" :disabled="identityLocked" @click="save">{{ identityLocked ? '已锁定' : '保存' }}</button>
+      <button v-if="identityLocked" class="btn" disabled>已锁定</button>
+      <button v-else class="btn" @click="save">保存</button>
     </view>
   </view>
 </template>

@@ -33,7 +33,9 @@
         <button class="btn" :loading="saving" @click="saveProfile">保存资料</button>
       </view>
 
-      <button class="btn secondary permission-button" :disabled="restricting" @click="toggleBusinessPermission">{{ restrictionButtonText }}</button>
+      <button v-if="restricting" class="btn secondary permission-button" disabled>处理中</button>
+      <button v-else-if="businessBlocked" class="btn secondary permission-button" @click="toggleBusinessPermission">启用发单和接单</button>
+      <button v-else class="btn secondary permission-button" @click="toggleBusinessPermission">禁止发单和接单</button>
     </template>
   </view>
 </template>
@@ -64,7 +66,6 @@ const floorIndex = computed(() => Math.max(0, floorOptions.value.findIndex((item
 const roomIndex = computed(() => Math.max(0, roomOptions.value.findIndex((item) => item.value === form.value.dormRoomId)));
 const selectedBuildingName = computed(() => buildings.value.find((item) => item.buildingId === form.value.dormBuildingId)?.buildingName || '');
 const identityLocked = computed(() => IDENTITY_LOCK_FIELDS.some((field) => form.value.locks[field] === true));
-const restrictionButtonText = computed(() => restricting.value ? '处理中' : businessBlocked.value ? '启用发单和接单' : '禁止发单和接单');
 
 async function load() {
   try {

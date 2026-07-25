@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "scripts": {
     "dev:mp-weixin": "uni -p mp-weixin",
-    "build:mp-weixin": "uni build -p mp-weixin && node scripts/write-mp-project-config.cjs",
+    "build:mp-weixin": "node scripts/clean-mp-build.cjs && uni build -p mp-weixin && node scripts/write-mp-project-config.cjs",
+    "build:mp-weixin:clean": "node scripts/clean-mp-build.cjs && uni build -p mp-weixin && node scripts/write-mp-project-config.cjs",
     "test:phase4": "node scripts/verify-phase4.cjs"
   },
   "dependencies": {

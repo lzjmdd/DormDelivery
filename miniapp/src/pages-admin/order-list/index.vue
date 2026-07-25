@@ -19,10 +19,11 @@
       <view v-for="order in items" :key="order.id" class="card" @click="detail(order.id)">
         <view class="row"><strong>{{ order.itemName || '未命名订单' }}</strong><text class="status">{{ order.floorNo }}层</text></view>
         <view class="muted">备注：{{ order.remark || '无' }}</view>
+        <view v-if="order.attachmentFiles?.length" class="muted">附件：{{ order.attachmentFiles.length }}个</view>
         <view v-if="order.imageUrls?.length" class="image-list">
           <image v-for="url in order.imageUrls" :key="url" class="order-image" :src="url" mode="aspectFill" @click.stop="previewImages(order.imageUrls, url)" />
         </view>
-        <view class="muted">{{ formatDateTime(order.createdAt) }} · {{ order.timeLimitMinutes }}分钟</view>
+        <view class="muted">{{ formatDateTime(order.createdAt) }} · {{ formatDuration(order.timeLimitMinutes) }}</view>
       </view>
       <view v-if="loading" class="empty loading-state">加载中…</view>
       <view v-else-if="items.length && !hasMore" class="end">没有更多了</view>
@@ -79,6 +80,14 @@ async function withImageUrls(orders) {
   return orders.map((order) => ({ ...order, imageUrls: (order.imageFileIds || []).map((fileId) => urlMap.get(fileId)).filter(Boolean) }));
 }
 function previewImages(urls, current) { wx.previewImage({ urls, current }); }
+function formatDuration(value) {
+  const total = Math.max(0, Number(value || 0));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (!hours) return `${minutes}分钟`;
+  if (!minutes) return `${hours}小时`;
+  return `${hours}小时${minutes}分钟`;
+}
 function pickFloorFilter(event) {
   const option = floorFilterOptions.value[event.detail.value];
   if (!option) return;

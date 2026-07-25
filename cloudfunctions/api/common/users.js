@@ -24,6 +24,10 @@ function toClientUser(user) {
     acceptBlocked: user.acceptBlocked === true,
     publishBlockedReason: user.publishBlockedReason || '',
     acceptBlockedReason: user.acceptBlockedReason || '',
+    unreadPublishedOrderCount: Math.max(0, Number(user.unreadPublishedOrderCount || 0)),
+    unreadPublishedChatCount: Math.max(0, Number(user.unreadPublishedChatCount || 0)),
+    unreadReceivedChatCount: Math.max(0, Number(user.unreadReceivedChatCount || 0)),
+    contributionRecordsUnread: user.contributionRecordsUnread === true,
     locks: user.locks && typeof user.locks === 'object' ? user.locks : {},
     profileCompleted: Boolean(user.profileCompleted)
   };
@@ -54,6 +58,16 @@ function assertStudentNo(value) {
   }
 }
 
+function compareByStudentNo(left, right) {
+  const leftNo = String(left?.studentNo || '').trim();
+  const rightNo = String(right?.studentNo || '').trim();
+  if (!leftNo && rightNo) return 1;
+  if (leftNo && !rightNo) return -1;
+  const studentNoOrder = leftNo.localeCompare(rightNo, 'zh-CN', { numeric: true });
+  if (studentNoOrder !== 0) return studentNoOrder;
+  return String(left?.realName || '').localeCompare(String(right?.realName || ''), 'zh-CN');
+}
+
 function assertUnlocked(user, field, value) {
   const identityFields = ['realName', 'studentNo', 'dormBuildingId', 'dormRoomId'];
   const identityLocked = identityFields.some((key) => user.locks?.[key] === true);
@@ -62,4 +76,4 @@ function assertUnlocked(user, field, value) {
   }
 }
 
-module.exports = { toClientUser, assertProfileInput, assertStudentNo, assertUnlocked };
+module.exports = { toClientUser, assertProfileInput, assertStudentNo, compareByStudentNo, assertUnlocked };
