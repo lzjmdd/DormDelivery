@@ -86,7 +86,7 @@ exports.main = async (event = {}) => {
     context.user = await currentUser(openid);
     if (event.action === 'user.me') return await me(context);
     if (event.action === 'user.completeProfile') return await completeProfile(context);
-    return fail('MODULE_PENDING', '该云开发模块将在下一阶段迁移');
+    return fail('ACTION_NOT_FOUND', '请求操作不存在');
   } catch (error) {
     console.error('cloud api failed', error);
     const detail = String(error?.errMsg || error?.message || '').toLowerCase();

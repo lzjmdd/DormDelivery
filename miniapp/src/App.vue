@@ -3,12 +3,44 @@
 </template>
 
 <script setup>
-import { onShow } from '@dcloudio/uni-app';
+import { onHide, onShow } from '@dcloudio/uni-app';
 import { useUserStore } from './stores/user';
 import { routeForProfile } from './utils/roleNavigation';
 import { currentPageRoute, safeReLaunch } from './utils/navigation';
-const store=useUserStore();let syncingRole=false;
+import { api } from './utils/request';
+import { emitNotificationStateChanged } from './utils/notificationState';
+const store=useUserStore();let syncingRole=false;let notificationTimer=null;let notificationSyncing=false;
+
+async function syncGlobalNotifications(){
+  if(notificationSyncing||!store.profile)return;
+  notificationSyncing=true;
+  try{
+    const settle=(promise)=>promise.then((value)=>({ok:true,value}),()=>({ok:false,value:null}));
+    const [profileResult,announcementResult]=await Promise.all([
+      settle(store.fetchMe()),
+      settle(api.announcementUnreadSummary())
+    ]);
+    const detail={source:'global-poll'};
+    if(profileResult.ok)detail.profile=profileResult.value;
+    if(announcementResult.ok)detail.hasUnreadAnnouncements=announcementResult.value.hasUnread===true;
+    if(profileResult.ok||announcementResult.ok)emitNotificationStateChanged(detail);
+  }finally{notificationSyncing=false}
+}
+
+function startGlobalNotificationPolling(){
+  stopGlobalNotificationPolling();
+  syncGlobalNotifications();
+  notificationTimer=setInterval(syncGlobalNotifications,10000);
+}
+
+function stopGlobalNotificationPolling(){
+  if(notificationTimer!==null)clearInterval(notificationTimer);
+  notificationTimer=null;
+  notificationSyncing=false;
+}
+
 onShow(async()=>{
+  startGlobalNotificationPolling();
   const initialRoute=currentPageRoute();
   if(syncingRole||!store.profile||!initialRoute||['pages/login/index','pages/register/index'].includes(initialRoute))return;
   syncingRole=true;
@@ -20,6 +52,7 @@ onShow(async()=>{
     if(invalid)await safeReLaunch(routeForProfile(profile));
   }catch(error){console.error('app role sync failed',{action:'user.me',page:'App',code:error?.code,message:error?.message})}finally{syncingRole=false}
 });
+onHide(stopGlobalNotificationPolling);
 </script>
 
 <style>

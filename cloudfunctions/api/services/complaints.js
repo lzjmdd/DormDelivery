@@ -1,6 +1,7 @@
 const { ROLES, assertActive, requireExactRole, requireUserRole } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
 const { contributionUnreadFields, markContributionRecordsRead } = require('../common/contributionNotifications');
+const { nonNegativeInteger } = require('../common/pagination');
 const { effectiveComplaintDeadline, settleReward, settleEligibleRewardsBatch } = require('./maintenance');
 
 const LEGACY_REWARD = 8;
@@ -121,7 +122,7 @@ async function settleEligibleBatchAction({ db, openid, data }) {
   return ok(await settleEligibleBatch(db, { limit: data?.limit }));
 }
 async function mine({ db, openid, data }) {
-  const current = assertActive(await user(db, openid)); const page = Math.max(0, Number(data.page || 0));
+  const current = assertActive(await user(db, openid)); const page = nonNegativeInteger(data?.page);
   const result = await db.collection('complaints').where({ complainantId: current._id }).orderBy('createdAt', 'desc').limit(20).skip(page * 20).get();
   return ok({ items: result.data.map((item) => ({ _id: item._id, id: item._id, orderId: item.orderId,
     orderNo: item.orderSnapshot?.orderNo || '', itemName: item.orderSnapshot?.itemName || '', reason: item.reason,
@@ -141,7 +142,7 @@ async function complaintBatches(db, condition, max = 500) {
 
 async function adminList({ db, openid, data }) {
   const { admin, buildingId } = await adminScope(db, openid); const status = data.status || 'PENDING';
-  const page = Math.max(0, Number(data.page || 0)); const size = 20;
+  const page = nonNegativeInteger(data?.page); const size = 20;
   const reviewed = ['UPHELD', 'DISMISSED'].includes(status);
   const [scoped, legacy] = await Promise.all([
     complaintBatches(db, { status, orderBuildingId: buildingId }),
@@ -178,7 +179,7 @@ async function adminDetail({ db, openid, data }) {
     completedAt: order.completedAt || null, publisherSnapshot: order.publisherSnapshot || {}, receiverSnapshot: order.receiverSnapshot || {} } });
 }
 async function recordList({ db, openid, data }) {
-  const current = assertActive(await user(db, openid)); const page = Math.max(0, Number(data.page || 0));
+  const current = assertActive(await user(db, openid)); const page = nonNegativeInteger(data?.page);
   const result = await db.collection('contributionRecords').where({ userId: current._id }).orderBy('createdAt', 'desc').limit(20).skip(page * 20).get();
   const orderIds = [...new Set(result.data.map((item) => item.relatedOrderId).filter(Boolean))]; const names = new Map();
   await Promise.all(orderIds.map(async (id) => { try { const order = (await db.collection('orders').doc(id).get()).data; if (order?._id) names.set(id, order.itemName || ''); } catch (_) {} }));

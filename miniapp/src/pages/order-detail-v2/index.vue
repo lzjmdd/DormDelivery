@@ -27,7 +27,7 @@
       </view>
       <view v-if="order.overdue">已超时</view>
     </view>
-    <navigator class="btn secondary action-link message-link" v-if="canChat" url="/pages/order-chat-v5/index">
+    <navigator class="btn secondary action-link message-link" v-if="canChat" url="/pages/order-chat-v5/index" @click="markChatReadLocally">
       消息
       <view v-if="order.chatUnread" class="message-dot"></view>
     </navigator>
@@ -39,18 +39,22 @@
 </template>
 
 <script setup>
-import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import { onHide, onLoad, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import { useUserStore } from '../../stores/user';
 import { api } from '../../utils/request';
 import { formatDateTime, getOrderStatusLabel } from '../../utils/orderDisplay';
 import { runPullDownRefresh } from '../../utils/pullDownRefresh';
 import { openCloudAttachment } from '../../utils/cloudStorage';
+import { emitNotificationStateChanged } from '../../utils/notificationState';
 const id = ref(null);
 const order = ref(null);
 const invalidNoticeShown = ref(false);
 const viewOnly = ref(false);
 const store = useUserStore();
+let visible = false;
+let globalRefreshRunning = false;
+let detailRefreshTimer = null;
 const canWithdraw = computed(() => !viewOnly.value && order.value?.status === 'WAITING' && !order.value.withdrawn && order.value.publisherId === store.profile?.id);
 const canAccept = computed(() => !viewOnly.value && order.value?.status === 'WAITING' && !order.value.withdrawn && order.value.publisherId !== store.profile?.id);
 const canComplete = computed(() => !viewOnly.value && order.value?.status === 'DELIVERING' && order.value.receiverId === store.profile?.id);
@@ -71,11 +75,28 @@ onLoad((q) => {
   viewOnly.value = q.viewOnly === '1';
   if (id.value) uni.setStorageSync('currentOrderDetailId', id.value);
 });
-onShow(async () => { if (!id.value) return; await store.fetchMe(); await load(); });
+onShow(async () => {
+  visible = true;
+  stopDetailSilentRefresh();
+  if (!id.value) return;
+  try {
+    await load();
+    const profile = await store.fetchMe();
+    emitNotificationStateChanged({ profile });
+  } finally {
+    startDetailSilentRefresh();
+  }
+});
+onHide(() => { visible = false; stopDetailSilentRefresh(); });
+onUnload(() => {
+  visible = false;
+  stopDetailSilentRefresh();
+});
 onPullDownRefresh(() => runPullDownRefresh(async () => {
     if (id.value) {
-      await store.fetchMe();
       await load();
+      const profile = await store.fetchMe();
+      emitNotificationStateChanged({ profile });
     }
 }));
 async function load() {
@@ -86,6 +107,40 @@ async function load() {
     invalidNoticeShown.value = true;
     uni.showModal({ title: '提示', content: '订单已失效', showCancel: false });
   }
+}
+function markChatReadLocally() {
+  if (order.value?.chatUnread !== true) return;
+  const publishedChatRead = order.value.publisherId === store.profile?.id;
+  order.value = { ...order.value, chatUnread: false };
+  emitNotificationStateChanged({
+    source: 'local-read',
+    orderId: id.value,
+    publishedChatRead,
+    receivedChatRead: !publishedChatRead
+  });
+}
+async function silentRefreshDetail() {
+  if (!visible || !id.value || globalRefreshRunning) return;
+  globalRefreshRunning = true;
+  try {
+    await load();
+    if (order.value?.publisherId === store.profile?.id) {
+      const profile = await store.fetchMe();
+      emitNotificationStateChanged({ source: 'detail-read', profile });
+    }
+  } catch {
+    // Keep the current detail and retry on the next global notification poll.
+  } finally {
+    globalRefreshRunning = false;
+  }
+}
+function startDetailSilentRefresh() {
+  stopDetailSilentRefresh();
+  detailRefreshTimer = setInterval(silentRefreshDetail, 10000);
+}
+function stopDetailSilentRefresh() {
+  if (detailRefreshTimer !== null) clearInterval(detailRefreshTimer);
+  detailRefreshTimer = null;
 }
 async function accept() { try { await confirmThen('确认接单后请及时完成配送', () => api.acceptOrder(id.value)); await load(); } catch (error) { if (error?.message === 'cancelled') return; if (error?.code === 'ORDER_EXPIRED') invalidNoticeShown.value = true; await load(); } }
 async function complete() { try { await confirmThen('确认物品已送达？', () => api.completeOrder(id.value)); await load(); } catch (error) { if (error?.message === 'cancelled') return; await load(); } }

@@ -7,12 +7,15 @@
   </view>
 </template>
 <script setup>
-import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'; import { ref } from 'vue'; import { api } from '../../utils/request'; import { formatDateTime } from '../../utils/orderDisplay'; import { runPullDownRefresh } from '../../utils/pullDownRefresh'; import { useUserStore } from '../../stores/user';
-const items=ref([]),page=ref(0),hasMore=ref(true),loading=ref(false); function typeLabel(type){return ({ORDER_REWARD:'完成订单贡献值',COMPLAINT_PENALTY:'投诉成立扣减',WEEKLY_DEDUCTION:'每周贡献值结算'})[type]||'贡献值变更'} function amount(value){const number=Number(value)||0;return `${number>0?'+':''}${number}`}
+import { onHide, onPullDownRefresh, onReachBottom, onShow, onUnload } from '@dcloudio/uni-app'; import { ref } from 'vue'; import { api } from '../../utils/request'; import { formatDateTime } from '../../utils/orderDisplay'; import { runPullDownRefresh } from '../../utils/pullDownRefresh'; import { useUserStore } from '../../stores/user'; import { emitNotificationStateChanged } from '../../utils/notificationState';
+const items=ref([]),page=ref(0),hasMore=ref(true),loading=ref(false),silentLoading=ref(false);let refreshTimer=null; function typeLabel(type){return ({ORDER_REWARD:'完成订单贡献值',COMPLAINT_PENALTY:'投诉成立扣减',WEEKLY_DEDUCTION:'每周贡献值结算'})[type]||'贡献值变更'} function amount(value){const number=Number(value)||0;return `${number>0?'+':''}${number}`}
 const store=useUserStore();
 function openOrder(orderId){if(!orderId)return;uni.navigateTo({url:`/pages/order-detail-v2/index?id=${encodeURIComponent(orderId)}`})}
-async function load(reset=false){if(loading.value||(!reset&&!hasMore.value))return;if(reset){items.value=[];page.value=0;hasMore.value=true}loading.value=true;try{const result=await api.contributionRecords({page:page.value});items.value.push(...result.items);page.value+=1;hasMore.value=result.hasMore}finally{loading.value=false}}
-function clearLocalUnread(){if(store.profile){store.profile={...store.profile,contributionRecordsUnread:false};uni.setStorageSync('cloudProfile',store.profile)}}
-onShow(async()=>{clearLocalUnread();try{await api.markContributionRecordsRead()}catch(_){}await load(true)});onPullDownRefresh(()=>runPullDownRefresh(()=>load(true)));onReachBottom(()=>load());
+async function load(reset=false,silent=false){if(loading.value||silentLoading.value||(!reset&&!hasMore.value))return;const requestPage=reset?0:page.value;if(reset&&!silent){items.value=[];page.value=0;hasMore.value=true}if(silent)silentLoading.value=true;else loading.value=true;try{const result=await api.contributionRecords({page:requestPage});if(reset)items.value=[...result.items];else items.value.push(...result.items);page.value=requestPage+1;hasMore.value=result.hasMore}finally{loading.value=false;silentLoading.value=false}}
+function clearLocalUnread(){if(store.profile){store.profile={...store.profile,contributionRecordsUnread:false};uni.setStorageSync('cloudProfile',store.profile);emitNotificationStateChanged({profile:store.profile})}}
+async function silentRefresh(){await load(true,true);clearLocalUnread();try{await api.markContributionRecordsRead();const profile=await store.fetchMe();emitNotificationStateChanged({source:'contribution-read',profile})}catch(_){}}
+function stopSilentRefresh(){if(refreshTimer!==null)clearInterval(refreshTimer);refreshTimer=null}
+function startSilentRefresh(){stopSilentRefresh();refreshTimer=setInterval(silentRefresh,10000)}
+onShow(async()=>{stopSilentRefresh();clearLocalUnread();try{await api.markContributionRecordsRead()}catch(_){}await load(true);startSilentRefresh()});onHide(stopSilentRefresh);onUnload(stopSilentRefresh);onPullDownRefresh(()=>runPullDownRefresh(()=>load(true)));onReachBottom(()=>load());
 </script>
 <style scoped>.record{line-height:1.8}.positive{color:#147a69;font-weight:700}.negative{color:#dc2626;font-weight:700}.order-link{display:flex;align-items:center;justify-content:space-between;color:#147a69}</style>

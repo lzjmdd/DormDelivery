@@ -26,7 +26,7 @@
       <view v-for="order in orders" :key="order.id" class="card" @click="detail(order.id)">
         <view class="row"><strong>{{ order.itemName }}</strong><text class="status">{{ order.floorNo }}层</text></view>
         <view class="muted">{{ orderTypeLabel(order.orderType) }}</view>
-        <view class="muted">{{ order.pickupAddress }}</view>
+        <view v-if="order.pickupAddress" class="muted">{{ order.pickupAddress }}</view>
         <view class="muted">{{ formatDateTime(order.createdAt) }} · {{ formatDuration(order.timeLimitMinutes) }}</view>
       </view>
     </scroll-view>
@@ -39,12 +39,17 @@
 
 <script setup>
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../../utils/request';
 import { formatDateTime } from '../../utils/orderDisplay';
 import { runPullDownRefresh } from '../../utils/pullDownRefresh';
 import { useUserStore } from '../../stores/user';
 import { syncRoleSurface } from '../../utils/roleNavigation';
+import {
+  NOTIFICATION_STATE_CHANGED,
+  applyOptimisticUnreadClear,
+  applyProfileNotificationState
+} from '../../utils/notificationState';
 
 const FILTER_MODES = Object.freeze({
   MY_FLOOR: 'MY_FLOOR',
@@ -98,6 +103,26 @@ const hasProfileUnread = computed(() => (
   || hasUnreadAnnouncements.value
 ));
 
+watch(() => store.profile, (nextProfile) => {
+  if (nextProfile) profile.value = nextProfile;
+});
+
+function handleNotificationStateChanged(detail = {}) {
+  if (detail.profile) {
+    profile.value = applyProfileNotificationState(store, detail.profile) || profile.value;
+  } else {
+    const nextProfile = applyOptimisticUnreadClear(profile.value, detail);
+    if (nextProfile !== profile.value) {
+      profile.value = applyProfileNotificationState(store, nextProfile) || profile.value;
+    }
+  }
+  if (typeof detail.hasUnreadAnnouncements === 'boolean') {
+    hasUnreadAnnouncements.value = detail.hasUnreadAnnouncements;
+  }
+}
+
+uni.$on(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
+
 onShow(async () => {
   stopAutoRefresh();
   const auth=await syncRoleSurface(store,'USER');if(!auth.allowed)return;
@@ -115,7 +140,10 @@ onShow(async () => {
 });
 
 onHide(stopAutoRefresh);
-onUnload(stopAutoRefresh);
+onUnload(() => {
+  stopAutoRefresh();
+  uni.$off(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
+});
 
 async function loadFilterContext() {
   try {
@@ -175,24 +203,10 @@ async function silentRefreshHome() {
   if (refreshing.value || autoRefreshRunning) return;
   autoRefreshRunning = true;
   try {
-    const settle = (promise) => promise.then(
-      (value) => ({ ok: true, value }),
-      () => ({ ok: false, value: null })
-    );
-    const [profileResult, announcementResult, orderResult] = await Promise.all([
-      settle(store.fetchMe()),
-      settle(api.announcementUnreadSummary()),
-      settle(api.availableOrders({ ...filterState }))
-    ]);
-    if (profileResult.ok) {
-      profile.value = profileResult.value;
-    }
-    if (announcementResult.ok) {
-      hasUnreadAnnouncements.value = announcementResult.value.hasUnread === true;
-    }
-    if (orderResult.ok) {
-      orders.value = orderResult.value.items;
-    }
+    const result = await api.availableOrders({ ...filterState });
+    orders.value = result.items;
+  } catch {
+    // Keep the current list and try again on the next interval.
   } finally {
     autoRefreshRunning = false;
   }

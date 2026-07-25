@@ -49,9 +49,6 @@ export function cloudRequest(action, data = {}) {
   });
 }
 
-const pending = () => Promise.reject({ code: 'MODULE_PENDING', message: '该模块将在第二阶段迁移' });
-
-// Existing pages continue to import api; only the first-phase actions are cloud-enabled.
 export const api = {
   wechatLogin: () => cloudRequest('auth.login'),
   me: () => cloudRequest('user.me'),
@@ -101,8 +98,3 @@ export const api = {
   superLogs: (data = {}) => cloudRequest('super.operationLogs', data),
   superAcceptanceStats: (period = 'WEEK') => cloudRequest('super.acceptanceStats', { period })
 };
-
-// Kept for legacy pages until their cloud-function modules are migrated.
-export function request() {
-  return pending();
-}

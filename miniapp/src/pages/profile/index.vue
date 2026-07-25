@@ -42,17 +42,24 @@
 </template>
 
 <script setup>
-import { onShow } from '@dcloudio/uni-app';
-import { computed, ref } from 'vue';
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
+import { computed, ref, watch } from 'vue';
 import { useUserStore } from '../../stores/user';
 import { api } from '../../utils/request';
 import { syncRoleSurface } from '../../utils/roleNavigation';
 import { safeReLaunch } from '../../utils/navigation';
+import {
+  NOTIFICATION_STATE_CHANGED,
+  applyOptimisticUnreadClear,
+  applyProfileNotificationState
+} from '../../utils/notificationState';
 const store = useUserStore();
 const me = ref(store.profile || null);
 const loading = ref(false);
 const errorMessage = ref('');
 const refreshing = ref(false);
+let profileRefreshTimer = null;
+let profileSilentRefreshing = false;
 const hasUnreadPublishedOrders = computed(() => (
   Number(me.value?.unreadPublishedOrderCount || 0) > 0
   || Number(me.value?.unreadPublishedChatCount || 0) > 0
@@ -60,8 +67,59 @@ const hasUnreadPublishedOrders = computed(() => (
 const hasUnreadReceivedOrders = computed(() => Number(me.value?.unreadReceivedChatCount || 0) > 0);
 const hasUnreadContributionRecords = computed(() => me.value?.contributionRecordsUnread === true);
 const hasUnreadAnnouncements = ref(false);
+
+function setProfile(profile) {
+  me.value = applyProfileNotificationState(store, profile) || me.value;
+}
+
+watch(() => store.profile, (profile) => {
+  if (profile) me.value = profile;
+});
+
+async function silentRefreshProfile() {
+  if (refreshing.value || profileSilentRefreshing) return;
+  profileSilentRefreshing = true;
+  try {
+    const [profile, announcementSummary] = await Promise.all([
+      store.fetchMe(),
+      api.announcementUnreadSummary()
+    ]);
+    setProfile(profile);
+    hasUnreadAnnouncements.value = announcementSummary.hasUnread === true;
+  } catch {
+    // Keep current values and retry on the next interval.
+  } finally {
+    profileSilentRefreshing = false;
+  }
+}
+
+function stopProfileSilentRefresh() {
+  if (profileRefreshTimer !== null) clearInterval(profileRefreshTimer);
+  profileRefreshTimer = null;
+  profileSilentRefreshing = false;
+}
+
+function startProfileSilentRefresh() {
+  stopProfileSilentRefresh();
+  profileRefreshTimer = setInterval(silentRefreshProfile, 10000);
+}
+
+function handleNotificationStateChanged(detail = {}) {
+  if (detail.profile) setProfile(detail.profile);
+  else {
+    const nextProfile = applyOptimisticUnreadClear(me.value, detail);
+    if (nextProfile !== me.value) setProfile(nextProfile);
+  }
+  if (typeof detail.hasUnreadAnnouncements === 'boolean') {
+    hasUnreadAnnouncements.value = detail.hasUnreadAnnouncements;
+  }
+}
+
+uni.$on(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
+
 onShow(async () => {
   if (refreshing.value) return;
+  stopProfileSilentRefresh();
   me.value = store.profile || me.value;
   loading.value = !me.value;
   errorMessage.value = '';
@@ -69,13 +127,22 @@ onShow(async () => {
   try {
     const auth=await syncRoleSurface(store,'USER');
     if(!auth.allowed)return;
-    me.value = auth.profile;
+    setProfile(auth.profile);
     const announcementSummary = await api.announcementUnreadSummary();
     hasUnreadAnnouncements.value = announcementSummary.hasUnread === true;
   }
   catch (error) {
     if (!me.value) errorMessage.value = typeof error?.code === 'string' && error?.message ? error.message : '个人信息加载失败，请稍后重试';
-  } finally { loading.value = false; refreshing.value = false; }
+  } finally {
+    loading.value = false;
+    refreshing.value = false;
+    startProfileSilentRefresh();
+  }
+});
+onHide(stopProfileSilentRefresh);
+onUnload(() => {
+  stopProfileSilentRefresh();
+  uni.$off(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
 });
 function enterAdmin() { safeReLaunch('/pages-admin/profile/index'); }
 function enterSuper() { safeReLaunch('/pages-super/dashboard/index'); }

@@ -4,6 +4,7 @@ const { announcementReadIds, isAnnouncementUnread, addAnnouncementReadId } = req
 const { loadRules, normalizeRules } = require('./businessRules');
 const { periodStartFor, calculateAcceptanceStats } = require('./admin');
 const { compareByStudentNo } = require('../common/users');
+const { nonNegativeInteger } = require('../common/pagination');
 
 const PAGE_SIZE = 20;
 const ACCOUNT_PAGE_SIZE = 50;
@@ -61,7 +62,7 @@ async function ruleUpdate({ db, openid, data }) {
 
 async function accountList({ db, openid, data }) {
   await superUser(db, openid);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const keyword = String(data?.keyword || '').trim().toLowerCase();
   const role = [ROLES.USER, ROLES.ADMIN].includes(data?.role) ? data.role : null;
   const status = ['ACTIVE', 'DISABLED'].includes(data?.accountStatus) ? data.accountStatus : null;
@@ -163,14 +164,14 @@ async function announcementOffline({ db, openid, data }) {
 
 async function announcementAdminList({ db, openid, data }) {
   await superUser(db, openid);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const result = await db.collection('announcements').orderBy('createdAt', 'desc').skip(page * PAGE_SIZE).limit(PAGE_SIZE).get();
   return ok({ items: result.data.map((item) => ({ ...item, id: item._id })), page, hasMore: result.data.length === PAGE_SIZE });
 }
 
 async function announcementPublicList({ db, openid, data }) {
   const current = assertActive(await userByOpenid(db, openid));
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const result = await db.collection('announcements').where({ status: 'PUBLISHED' }).orderBy('publishedAt', 'desc').skip(page * PAGE_SIZE).limit(PAGE_SIZE).get();
   return ok({ items: result.data.map((item) => ({ _id: item._id, id: item._id, title: item.title, content: item.content, announcementType: item.announcementType,
     relatedRuleVersion: item.relatedRuleVersion || null, relatedRuleType: item.relatedRuleType || null, publishedAt: item.publishedAt,
@@ -223,7 +224,7 @@ async function announcementUnreadSummary({ db, openid }) {
 
 async function operationLogs({ db, openid, data }) {
   await superUser(db, openid);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const result = await db.collection('operationLogs').where({ operatorRole: ROLES.SUPER_ADMIN }).orderBy('createdAt', 'desc').skip(page * PAGE_SIZE).limit(PAGE_SIZE).get();
   const operatorIds = [...new Set(result.data.map((item) => item.operatorId).filter((id) => id && id !== 'SYSTEM'))];
   const operators = new Map();

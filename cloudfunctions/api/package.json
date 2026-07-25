@@ -3,7 +3,7 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "test": "node tests/order-number.test.js && node tests/phase4.test.js"
+    "test": "node tests/registration.test.js && node tests/validation.test.js && node tests/order-number.test.js && node tests/order-notifications.test.js && node tests/order-chat.test.js && node tests/contribution-notifications.test.js && node tests/announcement-notifications.test.js && node tests/publisher-snapshot.test.js && node tests/phase4.test.js"
   },
   "dependencies": {
     "wx-server-sdk": "^3.0.1"

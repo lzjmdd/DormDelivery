@@ -20,16 +20,28 @@
 </template>
 
 <script setup>
-import { onReachBottom, onShow } from '@dcloudio/uni-app';
-import { ref } from 'vue';
+import { onHide, onReachBottom, onShow } from '@dcloudio/uni-app';
+import { onBeforeUnmount, ref } from 'vue';
 import { formatDateTime, getOrderStatusLabel } from '../utils/orderDisplay';
+import { NOTIFICATION_STATE_CHANGED } from '../utils/notificationState';
 const props = defineProps({ title: String, loader: Function });
 const items = ref([]);
-const page = ref(0); const hasMore = ref(true); const loading = ref(false); const errorMessage = ref('');
-async function load(reset = false) { if (loading.value || (!reset && !hasMore.value)) return; const requestPage = reset ? 0 : page.value; loading.value = true; errorMessage.value = ''; try { const result = await props.loader({ page: requestPage }); const nextItems = result.items || result; if (reset) items.value = [...nextItems]; else items.value.push(...nextItems); page.value = requestPage + 1; hasMore.value = result.hasMore === true; } catch (error) { errorMessage.value = typeof error?.code === 'string' && error?.message ? error.message : '加载失败，请稍后重试'; } finally { loading.value = false; } }
+const page = ref(0); const hasMore = ref(true); const loading = ref(false); const silentLoading = ref(false); const errorMessage = ref('');
+let visible = false;
+async function load(reset = false, silent = false) { if (loading.value || silentLoading.value || (!reset && !hasMore.value)) return; const requestPage = reset ? 0 : page.value; if(silent)silentLoading.value=true;else loading.value = true; errorMessage.value = ''; try { const result = await props.loader({ page: requestPage }); const nextItems = result.items || result; if (reset) items.value = [...nextItems]; else items.value.push(...nextItems); page.value = requestPage + 1; hasMore.value = result.hasMore === true; } catch (error) { if(!silent)errorMessage.value = typeof error?.code === 'string' && error?.message ? error.message : '加载失败，请稍后重试'; } finally { loading.value = false; silentLoading.value=false; } }
 function go(id) { const value = String(id || '').trim(); if (!value) return uni.showToast({ title: '订单信息无效', icon: 'none' }); uni.navigateTo({ url: `/pages/order-detail-v2/index?id=${encodeURIComponent(value)}` }); }
-defineExpose({ refresh: () => load(true) });
-onShow(() => load(true)); onReachBottom(() => load());
+defineExpose({ refresh: () => load(true), silentRefresh: () => load(true, true) });
+function handleNotificationStateChanged(detail = {}) {
+  if (detail.orderId && detail.receivedChatRead === true) {
+    const item = items.value.find((candidate) => candidate.id === detail.orderId);
+    if (item) item.chatUnread = false;
+  }
+}
+uni.$on(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
+onShow(() => { visible = true; load(true); });
+onHide(() => { visible = false; });
+onBeforeUnmount(() => uni.$off(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged));
+onReachBottom(() => load());
 </script>
 
 <style scoped>

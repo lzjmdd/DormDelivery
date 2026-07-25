@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { assertActive, requireUserRole } = require('../common/permissions');
 const { ok, fail } = require('../common/response');
 const { markOrderChatRead, markOrderChatMessage } = require('../common/chatNotifications');
+const { nonNegativeInteger } = require('../common/pagination');
 
 const PAGE_SIZE = 50;
 const MAX_TEXT_LENGTH = 500;
@@ -76,7 +77,7 @@ function publicMessage(message, currentUserId) {
 async function list({ db, openid, data }) {
   const orderId = orderIdFrom(data);
   const { current } = await participantContext(db, openid, orderId);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const result = await db.collection('orderMessages')
     .where({ orderId })
     .orderBy('createdAt', 'desc')

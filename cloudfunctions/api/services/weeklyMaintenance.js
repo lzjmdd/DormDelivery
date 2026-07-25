@@ -2,9 +2,10 @@ const { loadRules, bandForScore, ruleSnapshot } = require('./businessRules');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 20;
-const { assertActive } = require('../common/permissions');
+const { assertActive, ROLES } = require('../common/permissions');
 const { ok } = require('../common/response');
 const { contributionUnreadFields } = require('../common/contributionNotifications');
+const { nonNegativeInteger } = require('../common/pagination');
 
 function shanghaiMonday(reference = new Date()) {
   const shifted = new Date(reference.getTime() + 8 * 60 * 60 * 1000);
@@ -83,6 +84,9 @@ async function settleUser(db, userId, options = {}) {
     if (previous.data[0]) return { settled: false, reason: 'ALREADY_SETTLED', userId, weekKey };
     const user = (await tx.collection('users').doc(userId).get()).data;
     if (!user) return { settled: false, reason: 'USER_NOT_FOUND', userId, weekKey };
+    if (![ROLES.USER, ROLES.ADMIN].includes(user.role)) {
+      return { settled: false, reason: 'ROLE_NOT_ELIGIBLE', userId, weekKey };
+    }
     if (user.accountStatus !== 'ACTIVE') {
       if (Number(user.postingQuota || 0) !== 0) await tx.collection('users').doc(userId).update({ data: { postingQuota: 0, updatedAt: now } });
       return { settled: false, reason: 'ACCOUNT_DISABLED', userId, weekKey };
@@ -122,7 +126,7 @@ async function settleUser(db, userId, options = {}) {
 
 async function settleBatch(db, options = {}) {
   const limit = Math.min(PAGE_SIZE, Math.max(1, Number(options.limit) || PAGE_SIZE));
-  const offset = Math.max(0, Number(options.offset) || 0);
+  const offset = nonNegativeInteger(options.offset);
   const users = await db.collection('users').orderBy('createdAt', 'asc').skip(offset).limit(limit).get();
   const summary = { scanned: users.data.length, settled: 0, skipped: 0, failed: 0, nextOffset: offset + users.data.length, hasMore: users.data.length === limit, errors: [] };
   for (const user of users.data) {
@@ -141,7 +145,7 @@ async function settleBatch(db, options = {}) {
 async function recordList({ db, openid, data }) {
   const found = await db.collection('users').where({ openid }).limit(1).get();
   const user = assertActive(found.data[0]);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const result = await db.collection('weeklyQuotaRecords').where({ userId: user._id }).orderBy('periodEnd', 'desc').skip(page * PAGE_SIZE).limit(PAGE_SIZE).get();
   return ok({ items: result.data.map((item) => ({ ...item, id: item._id })), page, hasMore: result.data.length === PAGE_SIZE });
 }

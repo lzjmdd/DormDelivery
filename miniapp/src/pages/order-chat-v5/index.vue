@@ -62,7 +62,10 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { computed, nextTick, ref } from 'vue';
 import { api } from '../../utils/request';
 import { uploadCloudFile } from '../../utils/cloudStorage';
+import { useUserStore } from '../../stores/user';
+import { emitNotificationStateChanged } from '../../utils/notificationState';
 
+const store = useUserStore();
 const orderId = ref('');
 const messages = ref([]);
 const text = ref('');
@@ -81,6 +84,18 @@ const messageInputStyle = computed(() => `height:${72 + (visibleLineCount.value 
 let pollingTimer = null;
 let keyboardListener = null;
 let longPressTriggered = false;
+let profileSyncRunning = false;
+
+async function syncUnreadProfile() {
+  if (profileSyncRunning) return;
+  profileSyncRunning = true;
+  try {
+    const profile = await store.fetchMe();
+    emitNotificationStateChanged({ profile });
+  } finally {
+    profileSyncRunning = false;
+  }
+}
 
 function clientMessageId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
@@ -107,11 +122,16 @@ async function loadLatest(scroll = false) {
   if (!orderId.value || loading.value) return;
   loading.value = true;
   try {
+    const knownIds = new Set(messages.value.map((item) => item.id));
     const result = await api.chatMessages({ orderId: orderId.value, page: 0 });
+    const hasNewIncomingMessage = (result.items || []).some(
+      (item) => item.isMine !== true && !knownIds.has(item.id)
+    );
     mergeMessages(result.items || []);
     page.value = Math.max(page.value, 1);
     hasMore.value = result.hasMore === true;
     if (scroll) await scrollToBottom();
+    if (scroll || hasNewIncomingMessage) await syncUnreadProfile();
   } finally {
     loading.value = false;
   }

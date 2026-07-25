@@ -60,6 +60,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue';
 import { uploadCloudFile } from '../../utils/cloudStorage';
+import { api } from '../../utils/request';
 
 const MAX_FILES = 6;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -223,49 +224,6 @@ function withTimeout(promise, timeoutMs, code, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function createOrderRequest(data) {
-  return new Promise((resolve, reject) => {
-    wx.cloud.callFunction({
-      name: 'api',
-      data: {
-        action: 'order.create',
-        data
-      },
-      success: ({ result }) => {
-        if (result?.code === 0) {
-          resolve(result.data);
-          return;
-        }
-
-        const error = result || {
-          code: 'CLOUD_FUNCTION_ERROR',
-          message: '云函数返回异常'
-        };
-        const messageByCode = {
-          ACCOUNT_DISABLED: '账号已被禁用',
-          FORBIDDEN: '权限不足',
-          PUBLISH_BLOCKED: '已被禁止发单',
-          QUOTA_EXHAUSTED: '发布次数已用尽',
-          ORDER_NO_GENERATION_FAILED: '订单编号生成失败，请稍后重试'
-        };
-        uni.showToast({
-          title: messageByCode[error.code] || error.message || '订单发布失败，请稍后重试',
-          icon: 'none'
-        });
-        if (error.code === 'ACCOUNT_DISABLED') {
-          uni.removeStorageSync('cloudProfile');
-          setTimeout(() => uni.reLaunch({ url: '/pages/login/index' }), 500);
-        }
-        reject(error);
-      },
-      fail: (error) => {
-        uni.showToast({ title: '云函数调用失败，请检查网络和部署状态', icon: 'none' });
-        reject(error);
-      }
-    });
-  });
-}
-
 async function submit() {
   if (submitting.value) {
     return uni.showToast({ title: '订单正在发布中', icon: 'none' });
@@ -317,7 +275,7 @@ async function submit() {
     form.clientRequestId = form.clientRequestId || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     callingApi = true;
     const result = await withTimeout(
-      createOrderRequest({
+      api.createOrder({
         ...form,
         timeLimitHours: isOtherOrder.value ? time.hours : 0,
         timeLimitMinutePart: isOtherOrder.value ? time.minutes : 0,
@@ -335,7 +293,8 @@ async function submit() {
       code: error?.code || error?.errCode || 'UNKNOWN',
       message: error?.message || error?.errMsg || ''
     });
-    if (error?.code !== 'ORDER_CREATE_TIMEOUT') await cleanupFiles(uploadedFileIds);
+    const serverRejected = callingApi && typeof error?.code === 'string' && error.code !== 'ORDER_CREATE_TIMEOUT';
+    if (!callingApi || serverRejected) await cleanupFiles(uploadedFileIds);
     if (error?.code === 'ORDER_CREATE_TIMEOUT') {
       uni.showToast({ title: '订单发布超时，请重试', icon: 'none' });
     } else if (!callingApi) {

@@ -2,6 +2,7 @@ const { assertActive, requireExactRole, ROLES } = require('../common/permissions
 const { ok, fail } = require('../common/response');
 const { assertStudentNo, compareByStudentNo } = require('../common/users');
 const { syncUserBusinessSnapshots } = require('../common/orderSnapshots');
+const { nonNegativeInteger } = require('../common/pagination');
 
 const PAGE_SIZE = 20;
 const USER_PAGE_SIZE = 50;
@@ -50,7 +51,7 @@ function validId(value, code, message) {
 
 async function userList({ db, openid, data }) {
   const { buildingId } = await currentAdmin(db, openid);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const keyword = String(data?.keyword || '').trim().toLowerCase();
   const floorNo = data?.floorNo === undefined || data.floorNo === null || data.floorNo === '' ? null : Number(data.floorNo);
   const profileStatus = ['PENDING', 'APPROVED'].includes(data?.profileStatus) ? data.profileStatus : '';
@@ -87,7 +88,6 @@ async function updateUserProfile({ db, openid, data }) {
   const floorNo = Number(data?.floorNo);
   if (!realName || !studentNo || !destinationBuildingId || !roomId || !Number.isInteger(floorNo)) throw fail('VALIDATION_ERROR', '请完整填写资料');
   assertStudentNo(studentNo);
-  if (target._id === admin._id && destinationBuildingId !== buildingId) throw fail('ADMIN_BUILDING_LOCKED', '管理员不能直接修改自己的宿舍楼，请先由超级管理员取消管理员身份');
   const roomResult = await db.collection('dormRooms').where({ roomId, buildingId: destinationBuildingId, floorNo, enabled: true }).limit(1).get();
   const room = roomResult.data[0];
   const buildingResult = await db.collection('dormBuildings').where({ buildingId: destinationBuildingId, enabled: true }).limit(1).get();
@@ -192,7 +192,7 @@ function calculateAcceptanceStats(orders, now = new Date()) {
 
 async function operationLogList({ db, openid, data }) {
   const { admin, buildingId } = await currentAdmin(db, openid);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const result = await db.collection('operationLogs').where({ operatorId: admin._id, targetBuildingId: buildingId }).orderBy('createdAt', 'desc').limit(PAGE_SIZE).skip(page * PAGE_SIZE).get();
   const userIds = [...new Set(result.data.filter((item) => item.targetType === 'USER').map((item) => String(item.targetId || '')).filter(Boolean))];
   const orderIds = [...new Set(result.data.filter((item) => item.targetType === 'ORDER' || item.targetType === 'COMPLAINT').map((item) => String(item.orderId || item.targetId || '')).filter(Boolean))];
@@ -223,7 +223,7 @@ async function operationLogList({ db, openid, data }) {
 
 async function orderList({ db, openid, data }) {
   const { admin, buildingId } = await currentAdmin(db, openid);
-  const page = Math.max(0, Number(data?.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const mode = data?.filterMode || 'ALL_FLOORS';
   const condition = { buildingId, status: 'WAITING', withdrawn: false };
   if (mode === 'MY_FLOOR') condition.floorNo = Number(admin.dormSnapshot?.floorNo);

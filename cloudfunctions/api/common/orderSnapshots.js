@@ -1,4 +1,5 @@
 const ORDER_SYNC_BATCH_SIZE = 100;
+const ORDER_SYNC_WRITE_BATCH_SIZE = 20;
 
 function userOrderSnapshot(user, dormSnapshot = user?.dormSnapshot || {}) {
   return {
@@ -34,9 +35,15 @@ async function readAllByUser(db, collectionName, condition) {
   return records;
 }
 
+async function writeInBatches(records, writer) {
+  for (let index = 0; index < records.length; index += ORDER_SYNC_WRITE_BATCH_SIZE) {
+    await Promise.all(records.slice(index, index + ORDER_SYNC_WRITE_BATCH_SIZE).map(writer));
+  }
+}
+
 async function updateOrdersPublishedBy(db, userId, snapshot) {
   const orders = await readAllByUser(db, 'orders', { publisherId: userId });
-  await Promise.all(orders.map((order) => {
+  await writeInBatches(orders, (order) => {
     const data = { publisherSnapshot: db.command.set(snapshot) };
     if (order.status === 'WAITING' && order.withdrawn !== true) {
       data.buildingId = snapshot.buildingId;
@@ -44,21 +51,21 @@ async function updateOrdersPublishedBy(db, userId, snapshot) {
       data.roomId = snapshot.roomId;
     }
     return db.collection('orders').doc(order._id).update({ data });
-  }));
+  });
   return orders.length;
 }
 
 async function updateOrdersReceivedBy(db, userId, snapshot) {
   const orders = await readAllByUser(db, 'orders', { receiverId: userId });
-  await Promise.all(orders.map((order) => db.collection('orders').doc(order._id).update({
+  await writeInBatches(orders, (order) => db.collection('orders').doc(order._id).update({
     data: { receiverSnapshot: db.command.set(snapshot) }
-  })));
+  }));
   return orders.length;
 }
 
 async function updateComplaintParty(db, field, userId, snapshot, snapshotField) {
   const complaints = await readAllByUser(db, 'complaints', { [field]: userId });
-  await Promise.all(complaints.map((complaint) => {
+  await writeInBatches(complaints, (complaint) => {
     const orderSnapshot = complaint.orderSnapshot && typeof complaint.orderSnapshot === 'object'
       ? complaint.orderSnapshot
       : {};
@@ -70,15 +77,15 @@ async function updateComplaintParty(db, field, userId, snapshot, snapshotField) 
         })
       }
     });
-  }));
+  });
   return complaints.length;
 }
 
 async function updateComplaintReviewer(db, userId, displayName) {
   const complaints = await readAllByUser(db, 'complaints', { reviewerId: userId });
-  await Promise.all(complaints.map((complaint) => db.collection('complaints').doc(complaint._id).update({
+  await writeInBatches(complaints, (complaint) => db.collection('complaints').doc(complaint._id).update({
     data: { reviewerName: displayName }
-  })));
+  }));
   return complaints.length;
 }
 

@@ -6,6 +6,7 @@ const { loadRules } = require('./businessRules');
 const { userOrderSnapshot } = require('../common/orderSnapshots');
 const { markPublisherStatusUnread, markPublisherStatusRead } = require('../common/orderNotifications');
 const { hasUnreadChat } = require('../common/chatNotifications');
+const { nonNegativeInteger } = require('../common/pagination');
 
 const WAITING_HOURS = 12;
 const PAGE_SIZE = 20;
@@ -29,6 +30,13 @@ function normalizeOrderType(value) {
 
 function orderTypeOf(order) {
   return order?.orderType === ORDER_TYPES.OTHER ? ORDER_TYPES.OTHER : ORDER_TYPES.DORM_PICKUP;
+}
+
+function normalizedTimeLimitMinutes(value) {
+  const minutes = Number(value);
+  return Number.isFinite(minutes) && minutes >= MIN_CUSTOM_TIME_MINUTES && minutes <= MAX_CUSTOM_TIME_MINUTES
+    ? minutes
+    : 10;
 }
 
 function resolveTimeLimitMinutes(data, orderType) {
@@ -75,7 +83,7 @@ function deliveryOutcome(order, completedAt) {
   const acceptedAt = order.acceptedAt ? new Date(order.acceptedAt) : null;
   const policyApplies = Boolean(order.rewardPolicyVersion && acceptedAt && Number.isFinite(acceptedAt.getTime()));
   const deliveryDurationSeconds = policyApplies ? Math.max(0, Math.floor((completedAt.getTime() - acceptedAt.getTime()) / 1000)) : null;
-  const timeLimitMinutes = Number(order.timeLimitMinutes || 10);
+  const timeLimitMinutes = normalizedTimeLimitMinutes(order.timeLimitMinutes);
   const deliveryOverdue = policyApplies && Number.isFinite(timeLimitMinutes) && timeLimitMinutes > 0
     ? completedAt.getTime() - acceptedAt.getTime() > timeLimitMinutes * 60 * 1000
     : false;
@@ -97,6 +105,14 @@ function cleanText(value, field, max) {
   return text;
 }
 
+function orderIdFrom(data) {
+  const raw = data?.orderId;
+  if (!['string', 'number'].includes(typeof raw) || !String(raw).trim()) {
+    throw fail('INVALID_ORDER_ID', '订单信息无效');
+  }
+  return String(raw).trim();
+}
+
 function imageIds(value) {
   if (!Array.isArray(value) || value.length > 6 || value.some((id) => typeof id !== 'string' || !id.startsWith('cloud://'))) {
     throw fail('VALIDATION_ERROR', '订单图片格式不正确');
@@ -107,7 +123,7 @@ function imageIds(value) {
 function publicOrder(order, currentUserId = null) {
   if (!order) return null;
   return { id: order._id, orderNo: order.orderNo, publisherId: order.publisherId, receiverId: order.receiverId,
-    status: order.status, orderType: orderTypeOf(order), itemName: order.itemName, pickupAddress: order.pickupAddress, timeLimitMinutes: order.timeLimitMinutes || 10,
+    status: order.status, orderType: orderTypeOf(order), itemName: order.itemName, pickupAddress: order.pickupAddress, timeLimitMinutes: normalizedTimeLimitMinutes(order.timeLimitMinutes),
     remark: order.remark || '', imageFileIds: order.imageFileIds || [], attachmentFiles: order.attachmentFiles || [], buildingId: order.buildingId, floorNo: order.floorNo,
     roomId: order.roomId, publisherSnapshot: order.publisherSnapshot, receiverSnapshot: order.receiverSnapshot || null,
     createdAt: order.createdAt, acceptedAt: order.acceptedAt || null, deliveryDeadline: order.deliveryDeadline || null,
@@ -210,7 +226,7 @@ async function available({ db, openid, data }) {
   if (mode === 'MY_FLOOR') condition.floorNo = user.dormSnapshot.floorNo;
   else if (mode === 'SPECIFIC_FLOOR') { const floorNo = Number(data.selectedFloorNo); if (!Number.isInteger(floorNo) || floorNo < 1 || floorNo > 11) throw fail('VALIDATION_ERROR', '楼层无效'); condition.floorNo = floorNo; }
   else if (mode !== 'ALL_FLOORS') throw fail('VALIDATION_ERROR', '筛选方式无效');
-  const page = Math.max(0, Number(data.page || 0));
+  const page = nonNegativeInteger(data?.page);
   const requiredCount = (page + 1) * PAGE_SIZE;
   const availableOrders = [];
   for (let offset = 0; offset < 1000 && availableOrders.length < requiredCount + 1; offset += 100) {
@@ -232,8 +248,12 @@ async function available({ db, openid, data }) {
 
 async function detail({ db, openid, data }) {
   const user = requireProfile(assertActive(await getUser(db, openid)));
-  let order = (await db.collection('orders').doc(data.orderId).get()).data;
-  if (!order || order.buildingId !== user.dormSnapshot.buildingId) throw fail('NOT_FOUND', '订单不存在');
+  const orderId = orderIdFrom(data);
+  let order = (await db.collection('orders').doc(orderId).get()).data;
+  const participant = order && (order.publisherId === user._id || order.receiverId === user._id);
+  if (!order || (!participant && order.buildingId !== user.dormSnapshot.buildingId)) {
+    throw fail('NOT_FOUND', '订单不存在');
+  }
   await expireIfNeeded(db, order);
   if (order.publisherId === user._id && order.publisherStatusUnread === true) {
     order = await markPublisherStatusRead(db, user._id, order._id) || order;
@@ -247,10 +267,11 @@ async function detail({ db, openid, data }) {
 }
 
 async function accept({ db, openid, data }) {
+  const orderId = orderIdFrom(data);
   return db.runTransaction(async (tx) => {
     const user = requireProfile(assertActive(await getUser(tx, openid)));
     if (user.acceptBlocked === true) return fail('ACCEPT_BLOCKED', '已被禁止接单');
-    const order = (await tx.collection('orders').doc(data.orderId).get()).data;
+    const order = (await tx.collection('orders').doc(orderId).get()).data;
     if (!order) return fail('ORDER_EXPIRED', '订单已失效');
     if (order.withdrawn || order.status === 'EXPIRED') return fail('ORDER_EXPIRED', '订单已失效');
     if (order.status === 'DELIVERING') return fail('ORDER_DELIVERING', '订单正在配送中');
@@ -266,19 +287,21 @@ async function accept({ db, openid, data }) {
     const rules = await loadRules(tx);
     const receiverSnapshot = userOrderSnapshot(user);
     const publisherReminder = await markPublisherStatusUnread(tx, order, 'DELIVERING', now);
+    const timeLimitMinutes = normalizedTimeLimitMinutes(order.timeLimitMinutes);
     await tx.collection('orders').doc(order._id).update({ data: { receiverId: user._id, receiverOpenid: user.openid,
       receiverSnapshot: db.command.set(receiverSnapshot),
       status: 'DELIVERING', everAccepted: true, acceptedAt: now,
-      rewardPolicyVersion: rules.version, deliveryDeadline: new Date(now.getTime() + order.timeLimitMinutes * 60000),
+      timeLimitMinutes, rewardPolicyVersion: rules.version, deliveryDeadline: new Date(now.getTime() + timeLimitMinutes * 60000),
       ...publisherReminder, updatedAt: now, version: (order.version || 0) + 1 } });
     await log(tx, order._id, user, 'ACCEPT', '接取订单'); return ok({ orderId: order._id });
   });
 }
 
 async function complete({ db, openid, data }) {
+  const orderId = orderIdFrom(data);
   return db.runTransaction(async (tx) => {
     const user = requireProfile(assertActive(await getUser(tx, openid)));
-    const order = (await tx.collection('orders').doc(data.orderId).get()).data;
+    const order = (await tx.collection('orders').doc(orderId).get()).data;
     if (!order || order.withdrawn || order.status === 'EXPIRED') return fail('ORDER_EXPIRED', '订单已失效');
     if (order.status === 'COMPLETED') return fail('ORDER_COMPLETED', '订单已完成');
     if (order.status === 'WAITING') return fail('ORDER_WAITING', '订单尚未接取');
@@ -301,9 +324,10 @@ async function complete({ db, openid, data }) {
 }
 
 async function withdraw({ db, openid, data }) {
+  const orderId = orderIdFrom(data);
   return db.runTransaction(async (tx) => {
     const user = requireProfile(assertActive(await getUser(tx, openid)));
-    const order = (await tx.collection('orders').doc(data.orderId).get()).data;
+    const order = (await tx.collection('orders').doc(orderId).get()).data;
     if (!order || order.publisherId !== user._id) return fail('FORBIDDEN', '只能下架自己的订单');
     if (order.withdrawn || order.status === 'EXPIRED') return fail('ORDER_EXPIRED', '订单已失效');
     if (order.status === 'DELIVERING') return fail('ORDER_DELIVERING', '订单正在配送中');
@@ -318,7 +342,7 @@ async function withdraw({ db, openid, data }) {
 }
 
 async function mine({ db, openid, type, data }) {
-  const user = requireProfile(assertActive(await getUser(db, openid))); const page = Math.max(0, Number(data.page || 0));
+  const user = requireProfile(assertActive(await getUser(db, openid))); const page = nonNegativeInteger(data?.page);
   const key = type === 'PUBLISHED' ? 'publisherId' : 'receiverId'; const result = await db.collection('orders').where({ [key]: user._id }).orderBy('createdAt', 'desc').limit(PAGE_SIZE).skip(page * PAGE_SIZE).get();
   const items = []; for (const order of result.data) { await expireIfNeeded(db, order); items.push(publicOrder(order, user._id)); }
   return ok({ items, page, hasMore: result.data.length === PAGE_SIZE });
@@ -349,6 +373,8 @@ module.exports = {
   normalizeOrderType,
   orderTypeOf,
   resolveTimeLimitMinutes,
+  normalizedTimeLimitMinutes,
   normalizeAttachmentFiles,
-  matchesOrderType
+  matchesOrderType,
+  orderIdFrom
 };
