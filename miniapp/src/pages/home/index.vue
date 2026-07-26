@@ -66,7 +66,6 @@ const store=useUserStore();
 const profile = ref(null);
 const buildingFloors = ref([]);
 const refreshing = ref(false);
-const hasUnreadAnnouncements = ref(false);
 let autoRefreshTimer = null;
 let autoRefreshRunning = false;
 const filterState = reactive({
@@ -99,8 +98,6 @@ const hasProfileUnread = computed(() => (
   Number(profile.value?.unreadPublishedOrderCount || 0) > 0
   || Number(profile.value?.unreadPublishedChatCount || 0) > 0
   || Number(profile.value?.unreadReceivedChatCount || 0) > 0
-  || profile.value?.contributionRecordsUnread === true
-  || hasUnreadAnnouncements.value
 ));
 
 watch(() => store.profile, (nextProfile) => {
@@ -116,9 +113,6 @@ function handleNotificationStateChanged(detail = {}) {
       profile.value = applyProfileNotificationState(store, nextProfile) || profile.value;
     }
   }
-  if (typeof detail.hasUnreadAnnouncements === 'boolean') {
-    hasUnreadAnnouncements.value = detail.hasUnreadAnnouncements;
-  }
 }
 
 uni.$on(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
@@ -132,7 +126,6 @@ onShow(async () => {
   startAutoRefresh();
   try {
     await loadFilterContext();
-    await loadUnreadSummary();
     await load();
   } catch {
     // The timer remains active and retries the complete home sync after 10 seconds.
@@ -154,15 +147,6 @@ async function loadFilterContext() {
   } catch {
     profile.value = null;
     buildingFloors.value = [];
-  }
-}
-
-async function loadUnreadSummary() {
-  try {
-    const summary = await api.announcementUnreadSummary();
-    hasUnreadAnnouncements.value = summary.hasUnread === true;
-  } catch {
-    hasUnreadAnnouncements.value = false;
   }
 }
 
@@ -230,7 +214,6 @@ async function refreshHome() {
   refreshing.value = true;
   await runPullDownRefresh(async () => {
     await loadFilterContext();
-    await loadUnreadSummary();
     await load();
   }, () => { refreshing.value = false; });
 }

@@ -40,7 +40,7 @@ function clientUser(user) {
     accountStatus: user.accountStatus, publishBlocked: user.publishBlocked === true, acceptBlocked: user.acceptBlocked === true,
     publishBlockedReason: user.publishBlockedReason || '', acceptBlockedReason: user.acceptBlockedReason || '',
     profileStatus: user.profileStatus || 'APPROVED', locks: user.locks || {}, dormBuildingId: user.dormBuildingId || dorm.buildingId,
-    dormRoomId: user.dormRoomId || dorm.roomId, dormSnapshot: dorm, contributionScore: user.contributionScore ?? 60,
+    dormRoomId: user.dormRoomId || dorm.roomId, dormSnapshot: dorm, contributionScore: Math.trunc(Number(user.contributionScore ?? 60)),
     postingQuota: user.postingQuota ?? 0, createdAt: user.createdAt };
 }
 

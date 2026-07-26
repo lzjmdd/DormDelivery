@@ -3,6 +3,7 @@ const { ok, fail } = require('../common/response');
 const { contributionUnreadFields, markContributionRecordsRead } = require('../common/contributionNotifications');
 const { nonNegativeInteger } = require('../common/pagination');
 const { effectiveComplaintDeadline, settleReward, settleEligibleRewardsBatch } = require('./maintenance');
+const { CONTRIBUTION_POLICY_VERSION } = require('./weeklyMaintenance');
 
 const LEGACY_REWARD = 8;
 const LEGACY_PENALTY = 25;
@@ -44,7 +45,7 @@ async function submit({ db, openid, data }) {
     const order = (await tx.collection('orders').doc(data.orderId).get()).data;
     if (!order || order.status !== 'COMPLETED') throw fail('ORDER_NOT_COMPLETED', '订单未完成');
     if (order.publisherId !== current._id) throw fail('NOT_ORDER_PUBLISHER', '仅发布者可投诉');
-    if (!['FROZEN', 'CANCELED'].includes(order.rewardStatus)) throw fail('REWARD_ALREADY_SETTLED', '贡献值已结算');
+    if (!['FROZEN', 'CANCELED', 'WEEKLY_PENDING'].includes(order.rewardStatus)) throw fail('REWARD_ALREADY_SETTLED', '贡献值已结算');
     if ((order.complaintStatus && order.complaintStatus !== 'NONE') || order.complaintId) throw fail('COMPLAINT_ALREADY_EXISTS', '已提交投诉');
     if (new Date() >= new Date(deadline(order))) throw fail('COMPLAINT_WINDOW_EXPIRED', '投诉期限已过');
     const duplicate = await tx.collection('complaints').where({ orderId: order._id }).limit(1).get();
@@ -69,16 +70,17 @@ async function review({ db, openid, data }) {
     if (!complaint || complaint.status !== 'PENDING') throw fail('COMPLAINT_ALREADY_REVIEWED', '投诉已审核');
     const order = (await tx.collection('orders').doc(complaint.orderId).get()).data;
     if (!order || order.buildingId !== buildingId) throw fail('FORBIDDEN_BUILDING_SCOPE', '无权处理其他宿舍楼的业务');
-    if (!['FROZEN', 'CANCELED'].includes(order.rewardStatus) || order.complaintStatus !== 'PENDING') throw fail('REWARD_ALREADY_SETTLED', '订单贡献值已结算');
+    if (!['FROZEN', 'CANCELED', 'WEEKLY_PENDING'].includes(order.rewardStatus) || order.complaintStatus !== 'PENDING') throw fail('REWARD_ALREADY_SETTLED', '订单贡献值已结算');
     const upheld = data.decision === 'UPHELD';
     if (!upheld && data.decision !== 'DISMISSED') throw fail('VALIDATION_ERROR', '审核结果无效');
     const receiver = (await tx.collection('users').doc(order.receiverId).get()).data;
     if (!receiver) throw fail('USER_NOT_FOUND', '接单者不存在');
+    const weeklyPolicy = Number(order.contributionPolicyVersion) >= CONTRIBUTION_POLICY_VERSION;
     const canceledForOvertime = order.rewardStatus === 'CANCELED' || order.rewardEligible === false;
     const beforeValue = Number(receiver.contributionScore ?? 60);
     const penalty = Number(complaint.penaltyAmount ?? order.penaltyAmount ?? LEGACY_PENALTY);
     const reward = Number(order.rewardAmount ?? LEGACY_REWARD);
-    const delta = upheld ? -penalty : (canceledForOvertime ? 0 : reward);
+    const delta = weeklyPolicy ? 0 : (upheld ? -penalty : (canceledForOvertime ? 0 : reward));
     const afterValue = Math.max(0, Math.min(100, beforeValue + delta));
     const now = new Date();
     const status = upheld ? 'UPHELD' : 'DISMISSED';
@@ -94,10 +96,19 @@ async function review({ db, openid, data }) {
         beforeValue, afterValue, relatedOrderId: order._id, relatedComplaintId: complaint._id,
         description: upheld ? '订单投诉成立' : '投诉不成立，完成订单贡献值', createdAt: now } });
     }
-    const rewardStatus = canceledForOvertime ? 'CANCELED' : (upheld ? 'REJECTED' : 'GRANTED');
-    const orderUpdates = { complaintStatus: status, rewardStatus, updatedAt: now, version: (order.version || 0) + 1 };
-    if (!canceledForOvertime && upheld) orderUpdates.rewardRejectedAt = now;
-    if (!canceledForOvertime && !upheld) orderUpdates.rewardGrantedAt = now;
+    const rewardStatus = weeklyPolicy
+      ? (upheld ? 'REJECTED' : 'WEEKLY_PENDING')
+      : (canceledForOvertime ? 'CANCELED' : (upheld ? 'REJECTED' : 'GRANTED'));
+    const orderUpdates = {
+      complaintStatus: status,
+      complaintReviewedAt: now,
+      rewardStatus,
+      updatedAt: now,
+      version: (order.version || 0) + 1
+    };
+    if (weeklyPolicy) orderUpdates.weeklyContributionStatus = 'PENDING';
+    if (!weeklyPolicy && !canceledForOvertime && upheld) orderUpdates.rewardRejectedAt = now;
+    if (!weeklyPolicy && !canceledForOvertime && !upheld) orderUpdates.rewardGrantedAt = now;
     await tx.collection('complaints').doc(complaint._id).update({ data: { status, reviewerId: admin._id,
       reviewerName: admin.realName || '', reviewRemark, reviewedAt: now, updatedAt: now, version: (complaint.version || 0) + 1 } });
     await tx.collection('orders').doc(order._id).update({ data: orderUpdates });

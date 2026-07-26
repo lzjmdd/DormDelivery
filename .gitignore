@@ -10,3 +10,8 @@ project.private.config.json
 .vscode/
 Thumbs.db
 .DS_Store
+docs/
+README.md
+**/tests/
+miniapp/scripts/automator-*.cjs
+miniapp/scripts/verify-*.cjs

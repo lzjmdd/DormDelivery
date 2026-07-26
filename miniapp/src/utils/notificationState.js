@@ -22,9 +22,5 @@ export function applyOptimisticUnreadClear(profile, detail = {}) {
   if (detail.publishedOrderStatusRead === true) decrease('unreadPublishedOrderCount');
   if (detail.publishedChatRead === true) decrease('unreadPublishedChatCount');
   if (detail.receivedChatRead === true) decrease('unreadReceivedChatCount');
-  if (detail.contributionRecordsRead === true) {
-    next.contributionRecordsUnread = false;
-    changed = true;
-  }
   return changed ? next : profile;
 }

@@ -3,6 +3,7 @@ const { ok, fail } = require('../common/response');
 const { effectiveExpiresAt, expireWaitingOrderInTransaction, expireWaitingOrder, expireEligibleOrdersBatch } = require('./maintenance');
 const { generateOrderNo, createWithOrderNoRetry, auditOrderNumbers } = require('./orderNumber');
 const { loadRules } = require('./businessRules');
+const { CONTRIBUTION_POLICY_VERSION, NORMAL_SERVICE_VALUE } = require('./weeklyMaintenance');
 const { userOrderSnapshot } = require('../common/orderSnapshots');
 const { markPublisherStatusUnread, markPublisherStatusRead } = require('../common/orderNotifications');
 const { hasUnreadChat } = require('../common/chatNotifications');
@@ -206,10 +207,12 @@ async function create({ db, openid, data }) {
       publisherStatusUnread: false, publisherStatusUnreadStatus: null, publisherStatusChangedAt: null, publisherStatusReadAt: null,
       chatLastMessageAt: null, chatLastSenderId: null, publisherChatReadAt: null, receiverChatReadAt: null,
       everAccepted: false, offShelfType: 'NONE', offShelfAt: null, offShelfBy: null, offShelfByRole: null,
+      contributionPolicyVersion: CONTRIBUTION_POLICY_VERSION,
       withdrawn: false, withdrawnAt: null, withdrawnReason: null, version: 1 };
     const added = await tx.collection('orders').add({ data: order });
     await tx.collection('users').doc(user._id).update({ data: { postingQuota: beforeValue - 1, updatedAt: now } });
-    await tx.collection('quotaRecords').add({ data: { userId: user._id, openid: user.openid, changeType: 'ORDER_PUBLISH', changeAmount: -1,
+    await tx.collection('quotaRecords').add({ data: { idempotencyKey: `ORDER_PUBLISH:${added._id}`,
+      userId: user._id, openid: user.openid, changeType: 'ORDER_PUBLISH', changeAmount: -1,
       beforeValue, afterValue: beforeValue - 1, relatedOrderId: added._id, createdAt: now } });
     await log(tx, added._id, user, 'CREATE', '发布订单');
     return ok({ orderId: added._id, duplicate: false });
@@ -259,7 +262,7 @@ async function detail({ db, openid, data }) {
     order = await markPublisherStatusRead(db, user._id, order._id) || order;
   }
   const complaintDeadline = order.complaintDeadline || (order.completedAt ? new Date(new Date(order.completedAt).getTime() + 6 * 3600000) : null);
-  const canComplain = order.publisherId === user._id && order.status === 'COMPLETED' && ['FROZEN', 'CANCELED'].includes(order.rewardStatus)
+  const canComplain = order.publisherId === user._id && order.status === 'COMPLETED' && ['FROZEN', 'CANCELED', 'WEEKLY_PENDING'].includes(order.rewardStatus)
     && (order.complaintStatus || 'NONE') === 'NONE' && complaintDeadline && new Date() < new Date(complaintDeadline);
   const canChat = Boolean(order.receiverId) && Boolean(order.acceptedAt)
     && (order.publisherId === user._id || order.receiverId === user._id);
@@ -310,15 +313,20 @@ async function complete({ db, openid, data }) {
     const now = new Date();
     const rules = await loadRules(tx);
     const { policyApplies, deliveryDurationSeconds, deliveryOverdue } = deliveryOutcome(order, now);
-    const rewardStatus = deliveryOverdue ? 'CANCELED' : 'FROZEN';
-    const rewardAmount = policyApplies ? rules.completionReward : Number(order.rewardAmount ?? 8);
+    const rewardStatus = 'WEEKLY_PENDING';
+    const rewardAmount = Number(order.contributionPolicyVersion) >= CONTRIBUTION_POLICY_VERSION
+      ? NORMAL_SERVICE_VALUE
+      : (policyApplies ? rules.completionReward : Number(order.rewardAmount ?? 8));
     const publisherReminder = await markPublisherStatusUnread(tx, order, 'COMPLETED', now);
     await tx.collection('orders').doc(order._id).update({ data: { status: 'COMPLETED', completedAt: now,
       complaintDeadline: new Date(now.getTime() + 6 * 3600000), complaintStatus: 'NONE', rewardAmount,
       penaltyAmount: rules.upheldComplaintPenalty, deliveryDurationSeconds, deliveryOverdue, overdue: deliveryOverdue,
       rewardEligible: !deliveryOverdue, rewardStatus, rewardCancelReason: deliveryOverdue ? 'DELIVERY_OVERTIME' : null,
-      rewardCanceledAt: deliveryOverdue ? now : null, ...publisherReminder, updatedAt: now, version: (order.version || 0) + 1 } });
-    await log(tx, order._id, user, 'COMPLETE', deliveryOverdue ? '完成配送，超时取消贡献值' : '完成配送，贡献值冻结');
+      rewardCanceledAt: null,
+      contributionPolicyVersion: CONTRIBUTION_POLICY_VERSION,
+      weeklyContributionStatus: 'PENDING',
+      ...publisherReminder, updatedAt: now, version: (order.version || 0) + 1 } });
+    await log(tx, order._id, user, 'COMPLETE', deliveryOverdue ? '完成配送（已超时）' : '完成配送');
     return ok({ orderId: order._id, deliveryOverdue, rewardStatus });
   });
 }

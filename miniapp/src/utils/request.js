@@ -70,12 +70,7 @@ export const api = {
   complaint: (data) => cloudRequest('complaint.submit', data),
   myComplaints: (data = {}) => cloudRequest('complaint.mine', data),
   complaintDetail: (complaintId) => cloudRequest('complaint.detail', { complaintId }),
-  contributionRecords: (data = {}) => cloudRequest('contribution.mine', data),
-  markContributionRecordsRead: () => cloudRequest('contribution.markRead'),
   quotaRecords: (data = {}) => cloudRequest('weeklyQuota.mine', data),
-  announcements: (data = {}) => cloudRequest('announcement.list', data),
-  announcementDetail: (announcementId) => cloudRequest('announcement.detail', { announcementId }),
-  announcementUnreadSummary: () => cloudRequest('announcement.unreadSummary'),
   adminOrders: (data = {}) => cloudRequest('admin.orderList', data),
   adminOrderDetail: (orderId) => cloudRequest('admin.orderDetail', { orderId }),
   adminInvalidateOrder: (data) => cloudRequest('admin.orderInvalidate', data),
@@ -87,14 +82,8 @@ export const api = {
   adminUpdateUserProfile: (data) => cloudRequest('admin.updateUserProfile', data),
   setBusinessRestrictions: (data) => cloudRequest('admin.setBusinessRestrictions', data),
   adminOperationLogs: (data = {}) => cloudRequest('admin.operationLogs', data),
-  superRules: () => cloudRequest('rule.get'),
-  updateSuperRule: (data) => cloudRequest('rule.update', data),
   superAccounts: (data = {}) => cloudRequest('super.accountList', data),
   setSuperAccountStatus: (data) => cloudRequest('super.accountStatus', data),
   setSuperAdminRole: (data) => cloudRequest('super.adminRole', data),
-  superAnnouncements: (data = {}) => cloudRequest('announcement.adminList', data),
-  saveAnnouncement: (data) => cloudRequest('announcement.save', data),
-  offlineAnnouncement: (announcementId) => cloudRequest('announcement.offline', { announcementId }),
-  superLogs: (data = {}) => cloudRequest('super.operationLogs', data),
-  superAcceptanceStats: (period = 'WEEK') => cloudRequest('super.acceptanceStats', { period })
+  superLogs: (data = {}) => cloudRequest('super.operationLogs', data)
 };

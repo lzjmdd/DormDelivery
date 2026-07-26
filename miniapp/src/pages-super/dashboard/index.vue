@@ -4,11 +4,8 @@
     <view v-if="loading" class="empty">身份加载中…</view>
     <view v-else-if="errorMessage" class="error-state"><view>{{ errorMessage }}</view><button class="retry" @click="loadIdentity">重新加载</button></view>
     <template v-else>
-      <navigator class="menu-button" url="/pages-super/rule-management/index" hover-class="menu-button-active">规则管理</navigator>
       <navigator class="menu-button" url="/pages-super/account-management/index" hover-class="menu-button-active">账号管理</navigator>
       <navigator class="menu-button" url="/pages-super/role-management/index" hover-class="menu-button-active">管理员管理</navigator>
-      <navigator class="menu-button" url="/pages-super/acceptance-stats/index" hover-class="menu-button-active">接单率统计</navigator>
-      <navigator class="menu-button" url="/pages-super/announcement-management/index" hover-class="menu-button-active">公告管理</navigator>
       <navigator class="menu-button" url="/pages-super/audit-logs/index" hover-class="menu-button-active">操作记录</navigator>
       <button class="btn danger logout-button" @click="confirmLogout">退出登录</button>
     </template>

@@ -18,12 +18,9 @@
         </button>
       </view>
       <view v-if="order.acceptedAt">接单时间：{{ formatDateTime(order.acceptedAt) }}</view><view v-if="order.completedAt">完成时间：{{ formatDateTime(order.completedAt) }}</view>
-      <view v-if="showRewardInfo" class="reward-area">
-        <view v-if="isReceiver && completionMessage" class="completion-message">{{ completionMessage }}</view>
+      <view v-if="showComplaintInfo" class="reward-area">
         <view v-if="order.complaintDeadline">投诉截止时间：{{ formatDateTime(order.complaintDeadline) }}</view>
         <view>投诉状态：{{ complaintStatusLabel }}</view>
-        <view v-if="isReceiver">贡献值状态：{{ rewardStatusLabel }}</view>
-        <view v-if="isReceiver && order.rewardAmount !== null && order.rewardAmount !== undefined">贡献值数值：{{ order.rewardAmount }}</view>
       </view>
       <view v-if="order.overdue">已超时</view>
     </view>
@@ -59,17 +56,9 @@ const canWithdraw = computed(() => !viewOnly.value && order.value?.status === 'W
 const canAccept = computed(() => !viewOnly.value && order.value?.status === 'WAITING' && !order.value.withdrawn && order.value.publisherId !== store.profile?.id);
 const canComplete = computed(() => !viewOnly.value && order.value?.status === 'DELIVERING' && order.value.receiverId === store.profile?.id);
 const canChat = computed(() => !viewOnly.value && order.value?.canChat === true);
-const isReceiver = computed(() => Boolean(order.value?.receiverId) && order.value.receiverId === store.profile?.id);
 const orderTypeLabel = computed(() => order.value?.orderType === 'OTHER' ? '其它' : '楼下代取');
 const complaintStatusLabel = computed(() => ({ PENDING: '待审核', UPHELD: '投诉成立', DISMISSED: '投诉不成立' }[order.value?.complaintStatus] || '暂无投诉'));
-const rewardStatusLabel = computed(() => ({ NONE: '暂无贡献值', FROZEN: '贡献值冻结中', GRANTED: '贡献值已发放', REJECTED: '贡献值已取消', CANCELED: '贡献值已取消' }[order.value?.rewardStatus] || '暂无贡献值'));
-const completionMessage = computed(() => {
-  if (order.value?.rewardStatus === 'CANCELED' && order.value?.complaintStatus === 'UPHELD') return '本次配送超时且投诉成立，已扣除贡献值';
-  if (order.value?.rewardStatus === 'CANCELED') return '配送用时超过10分钟，本次贡献值奖励已取消';
-  if (order.value?.rewardStatus === 'FROZEN') return '配送已完成，奖励处于投诉期冻结状态';
-  return '';
-});
-const showRewardInfo = computed(() => order.value?.status === 'COMPLETED' || order.value?.rewardStatus && order.value.rewardStatus !== 'NONE');
+const showComplaintInfo = computed(() => order.value?.status === 'COMPLETED');
 onLoad((q) => {
   id.value = String(q.id || '').trim();
   viewOnly.value = q.viewOnly === '1';
@@ -172,4 +161,4 @@ function confirmThen(content, action) {
 }
 </script>
 
-<style scoped>.order-image { width: 180rpx; height: 180rpx; margin: 16rpx 16rpx 0 0; border-radius: 6px; }.attachment-area{margin-top:14rpx}.attachment-title{font-weight:600}.attachment-button{width:100%;min-height:68rpx;line-height:1.4;margin-top:10rpx;padding:14rpx 18rpx;background:#edf5f2;color:#176b5d;text-align:left;font-size:25rpx;word-break:break-all}.attachment-button::after{border:0}.reward-area{margin-top:20rpx;padding-top:16rpx;border-top:1rpx solid #deebe7;line-height:1.9}.completion-message{color:#9a5a00;margin-bottom:8rpx}.action-link{height:88rpx;line-height:88rpx;text-align:center;box-sizing:border-box}.message-link{position:relative}.message-dot{position:absolute;top:12rpx;right:18rpx;width:18rpx;height:18rpx;border-radius:50%;background:#e52d2d}.complaint-action{background:#e52d2d;color:#fff}.complaint-action:active{background:#bd2020}</style>
+<style scoped>.order-image { width: 180rpx; height: 180rpx; margin: 16rpx 16rpx 0 0; border-radius: 6px; }.attachment-area{margin-top:14rpx}.attachment-title{font-weight:600}.attachment-button{width:100%;min-height:68rpx;line-height:1.4;margin-top:10rpx;padding:14rpx 18rpx;background:#edf5f2;color:#176b5d;text-align:left;font-size:25rpx;word-break:break-all}.attachment-button::after{border:0}.reward-area{margin-top:20rpx;padding-top:16rpx;border-top:1rpx solid #deebe7;line-height:1.9}.action-link{height:88rpx;line-height:88rpx;text-align:center;box-sizing:border-box}.message-link{position:relative}.message-dot{position:absolute;top:12rpx;right:18rpx;width:18rpx;height:18rpx;border-radius:50%;background:#e52d2d}.complaint-action{background:#e52d2d;color:#fff}.complaint-action:active{background:#bd2020}</style>

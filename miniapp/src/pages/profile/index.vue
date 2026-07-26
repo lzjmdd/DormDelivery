@@ -8,7 +8,7 @@
       <view class="profile-name">{{ me.realName }}</view>
       <view v-if="me.role === 'ADMIN'" class="admin-label">管理员</view>
       <view class="metrics">
-        <view class="metric-item"><view class="muted">贡献值</view><view class="metric">{{ me.contributionScore }}</view></view>
+        <view class="metric-item"><view class="muted">贡献值</view><view class="metric">{{ displayScore(me.contributionScore) }}</view></view>
         <view class="metric-item"><view class="muted">剩余发单</view><view><text class="metric">{{ me.postingQuota }}</text><text class="metric-unit">次</text></view></view>
       </view>
       <view class="dorm-label">{{ me.dormBuildingName }}·{{ me.floorNo }}层·{{ me.roomNo }}号</view>
@@ -25,15 +25,7 @@
       </navigator>
       <navigator class="btn secondary profile-link" url="/pages/my-complaints/index">我的投诉</navigator>
     </template>
-    <navigator class="btn secondary menu-button profile-link" url="/pages/contribution-records/index">
-      贡献值记录
-      <view v-if="hasUnreadContributionRecords" class="menu-dot"></view>
-    </navigator>
     <navigator class="btn secondary profile-link" url="/pages/quota-records/index">贡献值与发单次数</navigator>
-    <navigator class="btn secondary menu-button profile-link" url="/pages/announcements/index">
-      公告中心
-      <view v-if="hasUnreadAnnouncements" class="menu-dot"></view>
-    </navigator>
     <button v-if="me.role === 'ADMIN'" class="btn secondary" @click="enterAdmin">进入管理端</button>
     <button v-if="me.role === 'SUPER_ADMIN'" class="btn secondary" @click="enterSuper">进入超级管理端</button>
     <button class="btn danger" @click="logout">退出登录</button>
@@ -45,7 +37,6 @@
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import { useUserStore } from '../../stores/user';
-import { api } from '../../utils/request';
 import { syncRoleSurface } from '../../utils/roleNavigation';
 import { safeReLaunch } from '../../utils/navigation';
 import {
@@ -55,9 +46,10 @@ import {
 } from '../../utils/notificationState';
 const store = useUserStore();
 const me = ref(store.profile || null);
-const loading = ref(false);
+const loading = ref(true);
 const errorMessage = ref('');
 const refreshing = ref(false);
+const routingAway = ref(false);
 let profileRefreshTimer = null;
 let profileSilentRefreshing = false;
 const hasUnreadPublishedOrders = computed(() => (
@@ -65,27 +57,28 @@ const hasUnreadPublishedOrders = computed(() => (
   || Number(me.value?.unreadPublishedChatCount || 0) > 0
 ));
 const hasUnreadReceivedOrders = computed(() => Number(me.value?.unreadReceivedChatCount || 0) > 0);
-const hasUnreadContributionRecords = computed(() => me.value?.contributionRecordsUnread === true);
-const hasUnreadAnnouncements = ref(false);
 
 function setProfile(profile) {
+  if (profile?.role === 'SUPER_ADMIN') {
+    routingAway.value = true;
+    loading.value = true;
+    stopProfileSilentRefresh();
+    safeReLaunch('/pages-super/dashboard/index');
+    return;
+  }
   me.value = applyProfileNotificationState(store, profile) || me.value;
 }
 
 watch(() => store.profile, (profile) => {
-  if (profile) me.value = profile;
+  if (profile) setProfile(profile);
 });
 
 async function silentRefreshProfile() {
   if (refreshing.value || profileSilentRefreshing) return;
   profileSilentRefreshing = true;
   try {
-    const [profile, announcementSummary] = await Promise.all([
-      store.fetchMe(),
-      api.announcementUnreadSummary()
-    ]);
+    const profile = await store.fetchMe();
     setProfile(profile);
-    hasUnreadAnnouncements.value = announcementSummary.hasUnread === true;
   } catch {
     // Keep current values and retry on the next interval.
   } finally {
@@ -110,33 +103,36 @@ function handleNotificationStateChanged(detail = {}) {
     const nextProfile = applyOptimisticUnreadClear(me.value, detail);
     if (nextProfile !== me.value) setProfile(nextProfile);
   }
-  if (typeof detail.hasUnreadAnnouncements === 'boolean') {
-    hasUnreadAnnouncements.value = detail.hasUnreadAnnouncements;
-  }
 }
 
 uni.$on(NOTIFICATION_STATE_CHANGED, handleNotificationStateChanged);
 
 onShow(async () => {
   if (refreshing.value) return;
+  routingAway.value = false;
   stopProfileSilentRefresh();
-  me.value = store.profile || me.value;
-  loading.value = !me.value;
+  loading.value = true;
   errorMessage.value = '';
   refreshing.value = true;
   try {
-    const auth=await syncRoleSurface(store,'USER');
-    if(!auth.allowed)return;
+    const auth = await syncRoleSurface(store, 'USER');
+    if (!auth.allowed) {
+      routingAway.value = true;
+      return;
+    }
     setProfile(auth.profile);
-    const announcementSummary = await api.announcementUnreadSummary();
-    hasUnreadAnnouncements.value = announcementSummary.hasUnread === true;
-  }
-  catch (error) {
-    if (!me.value) errorMessage.value = typeof error?.code === 'string' && error?.message ? error.message : '个人信息加载失败，请稍后重试';
+  } catch (error) {
+    if (!routingAway.value) {
+      errorMessage.value = typeof error?.code === 'string' && error?.message
+        ? error.message
+        : '个人信息加载失败，请稍后重试';
+    }
   } finally {
-    loading.value = false;
     refreshing.value = false;
-    startProfileSilentRefresh();
+    if (!routingAway.value) {
+      loading.value = false;
+      startProfileSilentRefresh();
+    }
   }
 });
 onHide(stopProfileSilentRefresh);
@@ -146,6 +142,7 @@ onUnload(() => {
 });
 function enterAdmin() { safeReLaunch('/pages-admin/profile/index'); }
 function enterSuper() { safeReLaunch('/pages-super/dashboard/index'); }
+function displayScore(value) { return Math.trunc(Number(value) || 0); }
 function logout() {
   uni.showModal({
     title: '退出登录',

@@ -13,22 +13,11 @@
     { "path": "pages/complaint-detail/index", "style": { "navigationBarTitleText": "投诉详情", "enablePullDownRefresh": true } },
     { "path": "pages/profile/index", "style": { "navigationBarTitleText": "个人中心" } },
     { "path": "pages/profile-edit/index", "style": { "navigationBarTitleText": "编辑资料" } },
-    { "path": "pages/contribution-records/index", "style": { "navigationBarTitleText": "贡献值记录", "enablePullDownRefresh": true } },
     { "path": "pages/quota-records/index", "style": { "navigationBarTitleText": "发单次数记录" } },
-    { "path": "pages/announcements/index", "style": { "navigationBarTitleText": "公告", "enablePullDownRefresh": true } },
-    { "path": "pages/announcement-detail/index", "style": { "navigationBarTitleText": "公告详情" } },
     { "path": "pages-super/dashboard/index", "style": { "navigationBarTitleText": "管理中心" } },
-    { "path": "pages-super/rule-management/index", "style": { "navigationBarTitleText": "规则管理" } },
     { "path": "pages-super/role-management/index", "style": { "navigationBarTitleText": "管理员管理", "enablePullDownRefresh": true } },
     { "path": "pages-super/account-management/index", "style": { "navigationBarTitleText": "账号管理", "enablePullDownRefresh": true } },
-    { "path": "pages-super/announcement-management/index", "style": { "navigationBarTitleText": "公告管理", "enablePullDownRefresh": true } },
-    { "path": "pages-super/contribution-rules/index", "style": { "navigationBarTitleText": "贡献值规则" } },
-    { "path": "pages-super/quota-rules/index", "style": { "navigationBarTitleText": "发单次数规则" } },
-    { "path": "pages-super/reward-rule/index", "style": { "navigationBarTitleText": "配送奖励规则" } },
-    { "path": "pages-super/complaint-rule/index", "style": { "navigationBarTitleText": "投诉处罚规则" } },
-    { "path": "pages-super/inactivity-rule/index", "style": { "navigationBarTitleText": "连续无配送处罚规则" } },
-    { "path": "pages-super/audit-logs/index", "style": { "navigationBarTitleText": "操作记录", "enablePullDownRefresh": true } },
-    { "path": "pages-super/acceptance-stats/index", "style": { "navigationBarTitleText": "接单率统计", "enablePullDownRefresh": true } }
+    { "path": "pages-super/audit-logs/index", "style": { "navigationBarTitleText": "操作记录", "enablePullDownRefresh": true } }
   ],
   "subPackages": [
     {

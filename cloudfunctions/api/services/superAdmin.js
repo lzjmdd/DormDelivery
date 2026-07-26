@@ -3,6 +3,7 @@ const { ok, fail } = require('../common/response');
 const { announcementReadIds, isAnnouncementUnread, addAnnouncementReadId } = require('../common/announcementNotifications');
 const { loadRules, normalizeRules } = require('./businessRules');
 const { periodStartFor, calculateAcceptanceStats } = require('./admin');
+const { quotaForScore, shanghaiMonday } = require('./weeklyMaintenance');
 const { compareByStudentNo } = require('../common/users');
 const { nonNegativeInteger } = require('../common/pagination');
 
@@ -22,7 +23,7 @@ function publicAccount(user) {
   return { id: user._id, realName: user.realName || '', studentNo: user.studentNo || '', role: user.role,
     accountStatus: user.accountStatus, profileCompleted: Boolean(user.profileCompleted), dormBuildingId: user.dormBuildingId || user.dormSnapshot?.buildingId || null,
     dormBuildingName: user.dormSnapshot?.buildingName || '', floorNo: user.dormSnapshot?.floorNo || null, roomNo: user.dormSnapshot?.roomNo || '',
-    contributionScore: user.contributionScore ?? 60, postingQuota: user.postingQuota ?? 0, createdAt: user.createdAt };
+    contributionScore: Math.trunc(Number(user.contributionScore ?? 60)), postingQuota: user.postingQuota ?? 0, createdAt: user.createdAt };
 }
 
 async function log(db, operator, action, targetType, targetId, beforeSnapshot, afterSnapshot, ruleVersion = null) {
@@ -100,13 +101,38 @@ async function setAccountStatus({ db, openid, data }) {
     if (target.accountStatus === status) return ok(publicAccount(target));
     const now = new Date();
     const updates = status === 'DISABLED'
-      ? { accountStatus: status, postingQuota: 0, disabledAt: now, disabledBy: operator._id, updatedAt: now }
-      : { accountStatus: status, enabledAt: now, enabledBy: operator._id, updatedAt: now };
+      ? {
+        accountStatus: status,
+        postingQuotaBeforeDisabled: Math.max(0, Number(target.postingQuota || 0)),
+        postingQuota: 0,
+        disabledAt: now,
+        disabledBy: operator._id,
+        updatedAt: now
+      }
+      : {
+        accountStatus: status,
+        postingQuota: restoredQuotaAfterEnable(target, now),
+        enabledAt: now,
+        enabledBy: operator._id,
+        updatedAt: now
+      };
     await tx.collection('users').doc(userId).update({ data: updates });
     await log(tx, operator, status === 'DISABLED' ? 'ACCOUNT_DISABLE' : 'ACCOUNT_ENABLE', 'USER', userId,
-      { accountStatus: target.accountStatus, postingQuota: target.postingQuota }, { accountStatus: status, postingQuota: status === 'DISABLED' ? 0 : target.postingQuota });
+      { accountStatus: target.accountStatus, postingQuota: target.postingQuota },
+      { accountStatus: status, postingQuota: updates.postingQuota });
     return ok(publicAccount({ ...target, ...updates }));
   });
+}
+
+function restoredQuotaAfterEnable(user, now = new Date()) {
+  const disabledAt = user?.disabledAt ? new Date(user.disabledAt) : null;
+  const storedQuota = Number(user?.postingQuotaBeforeDisabled);
+  const disabledThisWeek = disabledAt && Number.isFinite(disabledAt.getTime())
+    && disabledAt >= shanghaiMonday(now);
+  if (disabledThisWeek && Number.isFinite(storedQuota) && storedQuota >= 0) {
+    return Math.floor(storedQuota);
+  }
+  return quotaForScore(user?.contributionScore ?? 60);
 }
 
 async function setAdminRole({ db, openid, data }) {
@@ -259,4 +285,5 @@ async function acceptanceStats({ db, openid, data }) {
 }
 
 module.exports = { ruleGet, ruleUpdate, accountList, setAccountStatus, setAdminRole, announcementSave, announcementOffline,
-  announcementAdminList, announcementPublicList, announcementDetail, announcementUnreadSummary, operationLogs, acceptanceStats };
+  announcementAdminList, announcementPublicList, announcementDetail, announcementUnreadSummary, operationLogs, acceptanceStats,
+  restoredQuotaAfterEnable };

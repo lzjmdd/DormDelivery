@@ -2,6 +2,7 @@ const LEGACY_REWARD_AMOUNT = 8;
 const COMPLAINT_WINDOW_MS = 6 * 60 * 60 * 1000;
 const WAITING_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_BATCH_SIZE = 20;
+const CONTRIBUTION_POLICY_VERSION = 2;
 const { contributionUnreadFields } = require('../common/contributionNotifications');
 
 function validDate(value) {
@@ -44,6 +45,9 @@ async function writeSystemLog(tx, orderId, action, detail, now) {
 async function settleRewardInTransaction(tx, orderId) {
   const order = (await tx.collection('orders').doc(orderId).get()).data;
   if (!order) return { settled: false, reason: 'ORDER_NOT_FOUND', orderId };
+  if (Number(order.contributionPolicyVersion) >= CONTRIBUTION_POLICY_VERSION) {
+    return { settled: false, reason: 'WEEKLY_SETTLEMENT_REQUIRED', orderId };
+  }
   if (order.status !== 'COMPLETED') return { settled: false, reason: 'ORDER_NOT_COMPLETED', orderId };
   if (order.rewardStatus !== 'FROZEN') return { settled: false, reason: 'REWARD_NOT_FROZEN', orderId };
   if ((order.complaintStatus || 'NONE') !== 'NONE') return { settled: false, reason: 'COMPLAINT_EXISTS', orderId };
@@ -174,8 +178,37 @@ async function expireWaitingOrderInTransaction(tx, orderId) {
     updatedAt: now,
     version: (order.version || 0) + 1
   } });
-  await writeSystemLog(tx, orderId, 'ORDER_AUTO_EXPIRED', '待接订单发布满12小时自动失效', now);
-  return { expired: true, reason: 'EXPIRED', orderId };
+  let quotaRefunded = false;
+  if (order.publisherId) {
+    const idempotencyKey = `ORDER_EXPIRE_REFUND:${orderId}`;
+    const existingRefund = await tx.collection('quotaRecords').where({ idempotencyKey }).limit(1).get();
+    if (!existingRefund.data[0]) {
+      const publisher = (await tx.collection('users').doc(order.publisherId).get()).data;
+      if (publisher) {
+        const beforeValue = Math.max(0, Number(publisher.postingQuota || 0));
+        await tx.collection('users').doc(publisher._id).update({ data: {
+          postingQuota: beforeValue + 1,
+          updatedAt: now
+        } });
+        await tx.collection('quotaRecords').add({ data: {
+          idempotencyKey,
+          userId: publisher._id,
+          openid: publisher.openid || null,
+          changeType: 'ORDER_EXPIRE_REFUND',
+          changeAmount: 1,
+          beforeValue,
+          afterValue: beforeValue + 1,
+          relatedOrderId: orderId,
+          createdAt: now
+        } });
+        quotaRefunded = true;
+      }
+    }
+  }
+  await writeSystemLog(tx, orderId, 'ORDER_AUTO_EXPIRED', quotaRefunded
+    ? '待接订单发布满12小时自动失效并返还1次发单次数'
+    : '待接订单发布满12小时自动失效', now);
+  return { expired: true, reason: 'EXPIRED', orderId, quotaRefunded };
 }
 
 async function expireWaitingOrder(db, orderId) {

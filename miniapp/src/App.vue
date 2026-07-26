@@ -7,23 +7,32 @@ import { onHide, onShow } from '@dcloudio/uni-app';
 import { useUserStore } from './stores/user';
 import { routeForProfile } from './utils/roleNavigation';
 import { currentPageRoute, safeReLaunch } from './utils/navigation';
-import { api } from './utils/request';
 import { emitNotificationStateChanged } from './utils/notificationState';
 const store=useUserStore();let syncingRole=false;let notificationTimer=null;let notificationSyncing=false;
+
+async function redirectForChangedRole(profile){
+  const route=currentPageRoute();
+  if(!route||['pages/login/index','pages/register/index'].includes(route))return false;
+  const onSuper=route.startsWith('pages-super/');
+  const onAdmin=route.startsWith('pages-admin/');
+  const invalid=profile.role==='SUPER_ADMIN'?!onSuper:(onSuper||(profile.role!=='ADMIN'&&onAdmin));
+  if(!invalid)return false;
+  await safeReLaunch(routeForProfile(profile));
+  return true;
+}
 
 async function syncGlobalNotifications(){
   if(notificationSyncing||!store.profile)return;
   notificationSyncing=true;
   try{
     const settle=(promise)=>promise.then((value)=>({ok:true,value}),()=>({ok:false,value:null}));
-    const [profileResult,announcementResult]=await Promise.all([
-      settle(store.fetchMe()),
-      settle(api.announcementUnreadSummary())
-    ]);
+    const profileResult=await settle(store.fetchMe());
     const detail={source:'global-poll'};
     if(profileResult.ok)detail.profile=profileResult.value;
-    if(announcementResult.ok)detail.hasUnreadAnnouncements=announcementResult.value.hasUnread===true;
-    if(profileResult.ok||announcementResult.ok)emitNotificationStateChanged(detail);
+    if(profileResult.ok){
+      await redirectForChangedRole(profileResult.value);
+      emitNotificationStateChanged(detail);
+    }
   }finally{notificationSyncing=false}
 }
 
@@ -46,10 +55,7 @@ onShow(async()=>{
   syncingRole=true;
   try{
     const profile=await store.fetchMe();
-    const route=currentPageRoute();
-    const onSuper=route.startsWith('pages-super/');const onAdmin=route.startsWith('pages-admin/');
-    const invalid=profile.role==='SUPER_ADMIN'?!onSuper:(onSuper||(profile.role!=='ADMIN'&&onAdmin));
-    if(invalid)await safeReLaunch(routeForProfile(profile));
+    await redirectForChangedRole(profile);
   }catch(error){console.error('app role sync failed',{action:'user.me',page:'App',code:error?.code,message:error?.message})}finally{syncingRole=false}
 });
 onHide(stopGlobalNotificationPolling);

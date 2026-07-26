@@ -28,9 +28,6 @@ async function me({ db, user }) {
 async function completeProfile({ db, user, openid, data }) {
   if (!openid) throw fail('UNAUTHORIZED', '无法获取微信 OpenID');
   if (user) assertActive(user);
-  if (user?.role === 'ADMIN' && user.profileCompleted && user.dormBuildingId && user.dormBuildingId !== data.dormBuildingId) {
-    throw fail('ADMIN_BUILDING_LOCKED', '管理员不能直接修改宿舍楼，请先由超级管理员取消管理员身份');
-  }
   assertProfileInput(data);
   if (user) {
     assertUnlocked(user, 'realName', data.realName);

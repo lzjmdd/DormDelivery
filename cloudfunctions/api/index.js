@@ -34,6 +34,10 @@ exports.main = async (event = {}) => {
       if (openid || event.source !== 'weeklyQuotaMaintenance') return fail('FORBIDDEN', '权限不足');
       return ok(await weeklyMaintenance.settleBatch(db, event.data || {}));
     }
+    if (event.action === 'maintenance.runWeeklySettlement') {
+      if (openid || event.source !== 'weeklyQuotaMaintenance') return fail('FORBIDDEN', '权限不足');
+      return ok(await weeklyMaintenance.settleWeek(db, event.data || {}));
+    }
     if (event.action === 'auth.login') return await login(context);
     if (event.action === 'dorm.getBuildings') return await getBuildings(context);
     if (event.action === 'dorm.getFloors') return await getFloors(context);

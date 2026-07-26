@@ -15,7 +15,7 @@ function toClientUser(user) {
     roomNo: dormSnapshot.roomNo || '',
     doorplateNo: dormSnapshot.doorplateNo || '',
     floorNo: dormSnapshot.floorNo || null,
-    contributionScore: user.contributionScore ?? 60,
+    contributionScore: Math.trunc(Number(user.contributionScore ?? 60)),
     postingQuota: user.postingQuota ?? 3,
     consecutiveInactiveWeeks: user.consecutiveInactiveWeeks ?? 0,
     role: user.role,
